@@ -7,9 +7,9 @@ from sm2glsl import fnv
 S = "third_party/DW6-Overhaul/src/gfx/shaders/smaa/"
 src = open("runtime/shaders/post.hlsl", encoding="utf8").read(); a, b = src.split("//SMAA.hlsl\n"); smaa = open(S + "SMAA.hlsl", encoding="latin-1").read()
 os.makedirs("build/shaders_seen", exist_ok=True); os.makedirs("build/mod", exist_ok=True); out = "// tools/post_shaders.py\n"
-for e in "QuadVS FxaaPS EdgeVS EdgePS WeightVS WeightPS MixVS MixPS SharpPS".split():
+for e in "QuadVS FxaaPS EdgeVS EdgePS WeightVS WeightPS MixVS MixPS SharpPS GlowPS".split():
     vs = e.endswith("VS"); text = a.replace("RT_METRICS SIZE", "RT_METRICS " + ("v_size" if vs else "p_size")) + smaa + "\n" + b
-    c = compile(text.encode(), e, "vs_3_0" if vs else "ps_3_0"); w = struct.unpack("<%dI" % (len(c) // 4), c)
+    c = compile(text.encode(), e, "vs_3_0" if vs else "ps_2_0" if e == "GlowPS" else "ps_3_0"); w = struct.unpack("<%dI" % (len(c) // 4), c)
     out += "const u32 k%s[] = {%s};\n" % (e, ",".join(map(hex, w))); open("build/shaders_seen/%s.bin" % fnv(c), "wb").write(c); print(e, fnv(c), len(w), "words")
 for n, name in (("area", "AreaTex"), ("search", "SearchTex")):      # the two tables of SMAA: 160 x 560 pairs, 64 x 16 numbers
     t = open(S + name + ".h", encoding="utf8").read(); t = t[t.index("{", t.index("Bytes[]")) + 1:]; out += "const u8 k_%s[] = {%s};\n" % (n, "".join(t[:t.index("}")].split()))

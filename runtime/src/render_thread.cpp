@@ -57,7 +57,7 @@ struct Async : Gpu {
   Twin* twin(D3dRes* r) {
     if (r->twin) return (Twin*)r->twin;
     Twin* t = new Twin; D3dRes& q = t->r; r->twin = t; t->mem = r->mem;
-    q.type = r->type; q.guest = r->guest; q.usage = r->usage; q.format = r->format; q.pool = r->pool; q.w = r->w; q.h = r->h; q.size = r->size; q.mem = r->mem; q.mips = r->mips; q.sub = r->sub; q.samples = r->samples; q.gw = r->gw; q.gh = r->gh; q.haze = r->haze; q.sized = r->sized;
+    q.type = r->type; q.guest = r->guest; q.usage = r->usage; q.format = r->format; q.pool = r->pool; q.w = r->w; q.h = r->h; q.size = r->size; q.mem = r->mem; q.mips = r->mips; q.sub = r->sub; q.samples = r->samples; q.gw = r->gw; q.gh = r->gh; q.haze = r->haze; q.sized = r->sized; q.whole = r->whole;
     q.code = r->code; q.levels = r->levels; for (auto& l : q.levels) l.mem = 0, l.dirty = l.locked = false; q.dirty = false; q.parent = r->parent ? &twin(r->parent)->r : nullptr; return t;
   }
   D3dRes* of(D3dRes* r) { return r ? &twin(r)->r : nullptr; }
@@ -75,7 +75,8 @@ struct Async : Gpu {
     u32 a = copy ? blob(g_mem + r->mem + lo, hi - lo) - lo : r->mem; auto* q = put<RangeRec>(Range, sizeof(RangeRec)); q->t = twin(r); q->mem = a; q->lo = lo; q->hi = hi; push(q);
   }
   void fixed(D3dRes* r) {                   // a buffer that rarely changes: what changed in it, all of it the first time
-    Twin* t = twin(r); if (t->whole && !r->dirty) return;
+    if (r->sent && !r->dirty) return;
+    Twin* t = twin(r); r->sent = true;
     u32 lo = t->whole ? r->dirty_lo & ~3u : 0, hi = t->whole ? std::min((r->dirty_hi + 3) & ~3u, r->size) : r->size; t->whole = true; r->dirty = false; if (hi <= lo) return;
     bool copy = hi - lo <= kBig; room((copy ? hi - lo : 0) + 4096); range(r, lo, hi, copy); if (!copy) wait(pos);
   }
@@ -161,7 +162,9 @@ struct Async : Gpu {
     u64 at = 0, t0 = plat_ticks();
     for (;;) {
       if (at == head.load(std::memory_order_acquire)) {
-        busy += plat_ticks() - t0; std::unique_lock l(m); asleep.store(true); work.wait(l, [&] { return head.load() != at; }); asleep.store(false); l.unlock(); t0 = plat_ticks();
+        busy += plat_ticks() - t0; u32 naps = 0; while (at == head.load(std::memory_order_acquire) && ++naps < 24 && plat_nap()) {}   // waking a sleeping thread costs the game thread more than a few looks from here
+        if (at != head.load(std::memory_order_acquire)) { t0 = plat_ticks(); continue; }
+        std::unique_lock l(m); asleep.store(true); work.wait(l, [&] { return head.load() != at; }); asleep.store(false); l.unlock(); t0 = plat_ticks();
       }
       const Rec* r = (const Rec*)(base + at % kRing); u32 size = r->size; bool end = r->type == Present;
       if (end) busy += plat_ticks() - t0;

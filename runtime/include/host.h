@@ -78,6 +78,7 @@ u32 dsound_create();
 u32 movie_create(u32 clsid);               // movie.cpp: 0 when the class is not one of the movie player's
 void movie_mix(float* stereo48k, u32 frames);
 std::string file_path(const std::string& guest);   // C:\DW6\... -> host
+bool plat_nap();                           // a sleep of about 0.1 ms, or false where the system cannot sleep that short
 void plat_yield(bool main);                // Sleep(0): the caller polls something another thread is about to finish
 void audio_mix(i16* stereo48k, u32 frames);  // called from the platform's audio thread
 void plat_audio_start();
@@ -92,6 +93,8 @@ void detail_frame();                        // detail.cpp
 u32 config_revision();                     // changes with every config_set
 void overhaul_frame();                     // overhaul.cpp: once per frame, on the game's thread
 void overhaul_repeat(u32 device, u32 type, i32 base, u32 min, u32 num, u32 start, u32 count);   // after a draw, see runtime/mod/support.cpp
+extern u64 g_paced;                        // host ticks the game thread gave away to keep the frame rate down
+void detail_load(u32 vertices, float cpu_ms);   // detail.cpp; cpu_ms: from one picture to the next, with the waits for the workers
 void cheats_frame();                       // patches.cpp
 struct WeaponSet { const char *key, *set, *officer, *weapon; };   // the setting set_<folder below mods/movesets>, the folder in it, and the names for the menu
 inline constexpr WeaponSet kWeaponSets[] = {

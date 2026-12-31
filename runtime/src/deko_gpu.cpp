@@ -344,6 +344,7 @@ struct Deko : Gpu {
       memcpy(g.cpu + 16, &s.vsb, 4);       // the skinning shaders choose their number of bones with these
     }
     if (!px_at || px_key != s.psb) { Ring g = ring(256); px_at = g.gpu; px_key = s.psb; u32 v[3] = {0, 0, s.psb}; memcpy(g.cpu, v, 12); }
+    if (ms_whole(s)) target_valid = false;
     if (!targets(s)) return;
 
     ++draws; ++mark_draws; mark_verts += d.vertices * instances; if (vs != bound_vs || ps != bound_ps) { DkShader const* sh[2] = {&vs->sh, &ps->sh}; dkCmdBufBindShaders(c, DkStageFlag_GraphicsMask, sh, 2); bound_vs = vs; bound_ps = ps; }

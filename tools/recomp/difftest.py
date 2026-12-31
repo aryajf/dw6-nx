@@ -39,10 +39,10 @@ def closure(em, va, limit=25):
 
 
 # Arguments for the functions in NATIVE (emit.py): p pointer, i small index, n small count, t time; the first letter is ecx.
-LAYOUT = {0x408BA0: "-pp", 0x411040: "-ppp", 0x48E910: "-pp", 0x48E9F0: "-pp", 0x4ECB00: "-pppp", 0x669A90: "-pnpt", 0x669B40: "pit",
+LAYOUT = {0x408BA0: "-pp", 0x410ED0: "-ppp", 0x666270: "ppct", 0x6674B0: "pp", 0x667C20: "pipt", 0x667190: "pp", 0x667820: "p", 0x411040: "-ppp", 0x48E910: "-pp", 0x48E9F0: "-pp", 0x4ECB00: "-pppp", 0x669A90: "-pnpt", 0x669B40: "pit",
           0x520E80: "p", 0x627500: "-ppzcccc", 0x6272A0: "-pcz", 0x5662A0: "-pcz"}
 NATIVE_TEST = "NATIVE_TEST" in os.environ
-LEFTOVER = {0x408BA0: ("eax", "ecx", "edx"), 0x669A90: ("eax",), 0x669B40: ("edx",), 0x520E80: ("edx",)}     # registers with a meaningless rest of the original's work
+LEFTOVER = {0x408BA0: ("eax", "ecx", "edx"), 0x666270: ("eax", "ecx", "edx"), 0x6674B0: ("eax", "ecx", "edx"), 0x667C20: ("eax", "ecx", "edx"), 0x667190: ("eax", "ecx", "edx"), 0x667820: ("eax", "ecx", "edx"), 0x669A90: ("eax",), 0x669B40: ("edx",), 0x520E80: ("edx",)}     # registers with a meaningless rest of the original's work
 
 
 def native_setup(va, rnd, stack, scratch, init):
@@ -54,6 +54,35 @@ def native_setup(va, rnd, stack, scratch, init):
     keys = struct.pack("<16f", *sorted(rnd.uniform(0, 6) for _ in range(16)))
     if va == 0x669A90: args[1] = SCRATCH + 0x3000; scratch[at(args[3]):at(args[3]) + 64] = keys
     if va == 0x669B40: a = at(args[0]) + 8 * args[1]; first = rnd.randrange(4, 20); scratch[a + 4:a + 12] = struct.pack("<II", n, first); k = at(args[0]) + (first + n << 4); scratch[k:k + 64] = keys
+    if va == 0x410ED0 and rnd.random() < .4: args[1] = args[3]
+    put = lambda p, fmt, *v: scratch.__setitem__(slice(at(p), at(p) + struct.calcsize(fmt)), struct.pack(fmt, *v))
+    def track(p, kind):                                                                        # a header, one word pair per channel, coefficients, then the times
+        m, own = (0, 3, 4, 6, 7, 9, 10)[kind] if kind < 7 else 0, rnd.random() < .5; ks = sorted(rnd.uniform(0, 6) for _ in range(n)); first = 6; put(p, "<I", kind)
+        for ch in range(m):
+            if own: ks = sorted(rnd.uniform(0, 6) for _ in range(n))
+            put(p + 8 * ch + 4, "<II", n, first); put(p + (first + n << 4), "<%df" % n, *ks); first += n + (n + 4) // 4
+        return first + 1 << 4
+    if va == 0x666270: n = rnd.randrange(1, 8); track(args[1], rnd.randrange(8)); args[2] = rnd.randrange(4); put(args[0] + 48, "<I", SCRATCH + 0x1000); put(SCRATCH + 0x1004, "<I", SCRATCH + 0x1100)
+    if va == 0x6674B0:                                                                         # bones: the parent of each comes before it
+        put(args[1], "<II", SCRATCH + 0x1000, SCRATCH + 0x1100); put(SCRATCH + 0x100A, "<H", n); put(args[0] + 16, "<I", SCRATCH + 0x2000)
+        for k in range(1, n): put(SCRATCH + 0x1100 + 48 * k + 12, "<I", rnd.randrange(k))
+    if va in (0x667190, 0x667820):                                                             # owner, its skeletons, one of them, its map
+        me = args[0] = SCRATCH + 0x1540; own, tab, sk, mp = (SCRATCH + 0x1000 + 0x100 * k for k in range(4)); put(me + 4, "<IIII", 1, 0, own, SCRATCH + 0x4000); put(own + 48, "<I", tab); put(tab + 12, "<I", tab + 16); put(tab + 20, "<I", sk); put(sk, "<I", mp)
+        if va == 0x667190: args[1] = SCRATCH + 0x1800; put(args[1] + 4, "<I", SCRATCH + 0x8000); put(mp, "<I", 1); put(mp + 10, "<H", n)
+        else:
+            other = SCRATCH + 0x1400; o2 = other + 64; put(me + 20, "<I", rnd.choice((0, other))); two = scratch[at(me) + 20:at(me) + 24] != bytes(4); put(other + 8, "<II", o2, SCRATCH + 0x5000); put(o2 + 64, "<I", SCRATCH + 0x6000); put(me + 40, "<I", SCRATCH + 0x8000)
+            parts = rnd.randrange(4); put(sk + 8, "<II", parts // 2, parts - parts // 2); meshes, bones = SCRATCH + 0x1600, SCRATCH + 0x1700; put(own + 64, "<I", SCRATCH + 0x7000); put(own + 68, "<I", bones); put(own + 84, "<I", meshes)
+            for k in range(4): put(meshes + 4 * k + 4, "<I", meshes + 0x40 + 16 * k); put(meshes + 0x48 + 16 * k, "<I", rnd.randrange(3))
+            pick = lambda: rnd.randrange(8) | (rnd.getrandbits(1) << 31 if two else 0)
+            for k in range(3):
+                g = SCRATCH + 0x2000 + 0x100 * k; m = rnd.randrange(6); put(bones + 4 * k + 4, "<I", g); put(g, "<I", m)
+                for j in range(m): b = pick(); put(g + 4 + 12 * j, "<III", pick(), b if rnd.random() < .4 else pick(), b)
+            for k in range(parts): g = SCRATCH + 0x2400 + 0x40 * k; m = rnd.randrange(4); put(sk + 36 + 4 * k, "<I", g); put(g + 16, "<%dI" % (m + 1), m, *(rnd.randrange(4) for _ in range(m)))
+    if va == 0x667C20:
+        A = SCRATCH + 0x4000; n = 3; cnt = rnd.randrange(8); spots[:] = []; args[0], args[2] = SCRATCH + 0x1000, SCRATCH + 0x1040; own, node, tab, sk, mp, rest, pose = (SCRATCH + 0x1080 + 64 * k for k in (0, 1, 2, 3, 4, 8, 24))
+        put(args[0], "<II", own, pose); put(args[2] + 12, "<I", A); put(own, "<III", 1, 0, node); put(node + 48, "<I", tab); put(tab + 12, "<I", tab + 16); put(tab + 20, "<I", sk); put(sk, "<II", mp, rest)
+        put(mp + 6, "<h", 6); put(mp + 12, "<6h", *(rnd.choice((-1, 0, 1, 2, 3, 4)) for _ in range(6))); put(A + 16, "<f", rnd.uniform(1, 6)); put(A + 32 + 4 * args[1], "<I", 4); T = A + 96; put(T, "<H", cnt); w = 128
+        for k in range(cnt): put(T + 8 * k + 4, "<II", rnd.randrange(8), w >> 4); w += track(T + w, rnd.randrange(7)) + 15 & ~15
     if va == 0x408BA0:
         lst = at(args[2]); arr = 0x2000; scratch[lst + 8:lst + 12] = struct.pack("<I", n); scratch[lst + 16:lst + 20] = struct.pack("<I", SCRATCH + arr); scratch[0x1000 + 0xE4:0x1000 + 0xE8] = struct.pack("<I", rnd.randrange(5))
         for k in range(n): e = 0xD000 + 64 * k; scratch[arr + 4 * k:arr + 4 * k + 4] = struct.pack("<I", SCRATCH + e); scratch[e + 10:e + 12] = struct.pack("<H", rnd.getrandbits(16))
@@ -166,7 +195,7 @@ def worker(exe, analysis, lib, funcs, rounds, seed):
             if state is None: print("F %x trap" % va, flush=True); break
             bad = ["%s %08x!=%08x" % (n, state[k], mu.reg_read(r)) for k, (n, r) in enumerate(zip(("eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"), regs))
                    if not close(state[k], mu.reg_read(r)) and not (NATIVE_TEST and n in LEFTOVER.get(va, ()))]
-            own = {0x669A90: 16, 0x669B40: 8}.get(va, 0) if NATIVE_TEST else 0      # argument slots it frees itself: the original uses them as scratch
+            own = {0x669A90: 16, 0x669B40: 8, 0x410ED0: 12, 0x666270: 12, 0x667C20: 12}.get(va, 0) if NATIVE_TEST else 0      # argument slots it frees itself: the original uses them as scratch
             for lo, n in ((STACK + 0x8004 + own, STACK_SIZE - 0x8004 - own), (SCRATCH, SCRATCH_SIZE), (0x73B000, 0xAD000)):
                 ref, got = bytes(mu.mem_read(lo, n)), dut.read(lo, n)
                 if ref != got:

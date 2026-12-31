@@ -47,6 +47,16 @@ Teruji di PC, **belum dikonfirmasi di konsol**:
 - Challenges bisa dinyalakan (mythic dan kuda raja terpasang); menyelesaikan satu tantangan sampai hadiahnya keluar belum diuji.
 - Menu dalam empat bahasa (`lang.cpp`). Teks game sendiri tetap Inggris.
 
+## Setelah run14 dan run15
+
+Teruji di PC, **belum dikonfirmasi di konsol**:
+
+- DYNAMIC LIGHTING kasar di Switch: cahayanya gambar 160x90 yang diperbesar delapan kali secara bilinear, 8 bit per warna, di atas adegan yang diperkecil ke 70-90% karena GPU penuh. Sekarang target cahayanya 10 bit dan shader penggabungnya diganti `GlowPS` (B-spline bikubik dan dither, `runtime/shaders/post.hlsl`, `light()` di `post.h`). Shader yang menulis seluruh layar tidak lagi memakai gambar multisample (`ms_whole` di `gpu.h`), dan FXAA memakai versi konsol yang pendek.
+- Bercak warna di rekaman berasal dari kompresi video Switch, bukan dari game.
+- Soldier Detail Highest dan markas musuh (Cao Pi di Xia Pi): dibatasi jumlah vertex di GPU. `detail_load` di `detail.cpp` mengatur jarak model halus menurut anggaran vertex, waktu GPU, dan waktu thread game. Uji di PC: `DW6_GPU_NS=<ns per vertex>`, `DW6_CPU_MS=<tambahan ms>`.
+- Chang Ban dan Hu Lao Gate dibatasi CPU (run15: thread game 15-17,8 ms, 13% di antaranya menunggu pekerja animasi). Ditulis tangan di `native.h`: kurva animasi (`666270`, `667c20`), matriks tulang (`667190`, `6674b0`, `667820`), `410ed0`. Pencarian objek Direct3D, pemeriksaan tulang, dan pemberitahuan ke thread render dibuat lebih murah; `HINT` di `emit.py` mengambil objek berikutnya lebih awal.
+- Cheat buka semua perwira tidak berpengaruh: mod memindahkan data perwira ke tabelnya sendiri, dan cheat menulis ke salinannya di save. Sekarang alamatnya diambil dari kode game (`4039DD`), dan cerita Musou Mode ikut dibuka. Cheat kuda dan senjata terbaik ada di `hook_42bed0` dan `hook_42bb50`; ujinya `DW6_REWARD=<frame>`.
+
 ## Mod
 
 Fitur DLL mod ikut diterjemahkan ke kode native. 29 file sumbernya dikompilasi menjadi modul x86 kecil di alamat tetap `0xC00000` (`tools/mod/`, `runtime/mod/`), lalu dua putaran: (1) game asli + modul diterjemahkan dan bagian awal modul dijalankan sekali di PC, yang mencatat setiap perubahan kodenya (`build/mod/snapshot.txt`); (2) perubahan itu dipasang ke image EXE sebelum diterjemahkan, sehingga hook mod menjadi bagian dari fungsi game tanpa biaya tambahan. Saat game mulai, `overhaul.cpp` menjalankan awal modul lagi (tabel data) dan mencocokkan hash perubahan kodenya; kalau berbeda, folder `mods` tidak lengkap dan game berhenti dengan pesan. Fitur khusus PC (menu ImGui, HDR, SMAA, SDL) tidak ikut.

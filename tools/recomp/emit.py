@@ -432,6 +432,7 @@ class Fn:
         order = [self.va] + sorted(b for b in self.blocks if b != self.va)
         for n, a in enumerate(order):
             self.out.append("L_%x:;" % a)
+            if a in HINT and self.em.native: self.out.append("  " + HINT[a])
             blk = self.blocks[a]
             if not blk: self.out.append('  SAVE guest_trap(c,0x%xu,"undecodable");' % a); continue
             for i in blk: self.one(i)
@@ -517,7 +518,7 @@ class Fn:
 
 
 # Guest functions the runtime wraps: f_X calls hook_X(cpu, original) in runtime/src/patches.cpp.
-HOOKS = {0x41D230, 0x487A70, 0x489500, 0x48F5E0, 0x4DB6F0, 0x5BE890, 0x60D350, 0x612290, 0x616A50, 0x662E40, 0x66E260, 0x66E870}
+HOOKS = {0x41D230, 0x42BB50, 0x42BED0, 0x487A70, 0x489500, 0x48F5E0, 0x4DB6F0, 0x5BE890, 0x60D350, 0x612290, 0x616A50, 0x662E40, 0x66E260, 0x66E870}
 # Compares whose number the mod changes at the start or not, by the weapon sets that are on (weapon_kinds.cpp, kFan): where the byte is.
 # It is read when the code runs. The runtime knows the same two places (ModPatch in overhaul.cpp).
 LIVE = {0x51F9E3: 1, 0x51E2A7: 2, 0x4AEB8E: 2}
@@ -526,9 +527,11 @@ LIVE = {0x51F9E3: 1, 0x51E2A7: 2, 0x4AEB8E: 2}
 LIVE_32 = {0x40F008: 1, 0x40F00D: 1, 0x40F039: 1, 0x40F03E: 1, 0x48FB34: 3, 0x492A4F: 1, 0x492A7F: 1, 0x492A60: 1, 0x492A90: 1}
 LIVE_AT = {0x5087A8: 4, 0x5087B5: 4, 0x50869E: 4, 0x5086A8: 4, 0x5086D9: 4, 0x5086B0: 4, 0x4E9C41: 3, 0x4D6D57: 3}
 LIVE_JMP = {0x508776}
+# At the start of a block: fetches what the next round of a list walk reads. The objects of a stage lie all over the memory, so each one is a wait.
+HINT = {0x489DD0: "{ u32 n=rd<u32>(eax+0x214u); __builtin_prefetch(MEM+n+0x80); __builtin_prefetch(MEM+n+0x160); __builtin_prefetch(MEM+n+0x200); __builtin_prefetch(MEM+n+0x270); }"}
 # Guest functions with a hand-written version n_X in runtime/include/native.h.
 HOT = {int(x, 16) for x in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hot.txt"))}   # placed side by side (tools/hotlist.py)
-NATIVE = {0x408BA0, 0x411040, 0x48E910, 0x48E9F0, 0x4ECB00, 0x520E80, 0x5662A0, 0x6272A0, 0x627500, 0x669A90, 0x669B40}; NATIVE_IF = {0x408BA0, 0x5662A0, 0x6272A0, 0x627500}   # NATIVE_IF_X says when the native one can run
+NATIVE = {0x408BA0, 0x410ED0, 0x411040, 0x48E910, 0x48E9F0, 0x4ECB00, 0x520E80, 0x5662A0, 0x6272A0, 0x627500, 0x666270, 0x667190, 0x6674B0, 0x667820, 0x667C20, 0x669A90, 0x669B40}; NATIVE_IF = {0x408BA0, 0x5662A0, 0x6272A0, 0x627500, 0x667190}   # NATIVE_IF_X says when the native one can run
 # Accessors of objects that are created on first use, and the variable that holds the pointer: calls test it in place.
 GETTERS = {0x403120: 0x75C3F0, 0x4033A0: 0x75C3F8, 0x407820: 0x75C408, 0x60E550: 0x75C600}
 

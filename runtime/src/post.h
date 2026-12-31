@@ -4,7 +4,7 @@
 // follow the size of the scene (Scale in gpu.h) by themselves. A movie is one quad as well and is sharpened in the same way.
 #include "../../build/mod/post_shaders.h"
 struct Post {
-  D3dRes *quad_vs = nullptr, *fxaa = nullptr, *sharp = nullptr, *vs[3] = {}, *ps[3] = {}, *decl = nullptr, *area = nullptr, *search = nullptr, *edges[2] = {}, *weights[2] = {}; u32 quad = 0, tick = 0; D3dRes* movie = nullptr;
+  D3dRes *quad_vs = nullptr, *fxaa = nullptr, *sharp = nullptr, *glow = nullptr, *vs[3] = {}, *ps[3] = {}, *decl = nullptr, *area = nullptr, *search = nullptr, *edges[2] = {}, *weights[2] = {}; u32 quad = 0, tick = 0; D3dRes* movie = nullptr;
   static D3dRes* shader(D3dRes::Type t, const u32* p, u32 n) { D3dRes* r = make(t, vt_sh); r->code.assign(p, p + n); r->sized = true; return r; }
   static D3dRes* picture(u32 w, u32 h, u32 usage) { D3dRes* r = make(D3dRes::Texture, vt_tex); r->w = w; r->h = h; r->format = 21; r->usage = usage; level(r, w, h, !usage); return r; }
 #define VS(n) shader(D3dRes::VertexShader, k##n, (u32)std::size(k##n))
@@ -65,6 +65,15 @@ struct Post {
     state(quad_vs, sharp, true); bind(0, t, true); pass(q, color, how > 1 ? 1.0f : 0.5f); keep_state(keep, true);
     static int told = 0; if (told != how) { told = how; host_log("post: movies of %ux%u are sharpened", t->w, t->h); }
     return true;
+  }
+  // The light passes end with "scene + glow". The glow is one eighth of the screen wide, and enlarged as it is it shows its squares; this
+  // shader enlarges it with a smooth curve and hides the steps of 8 bits. See also D3dRes::whole and the format in new_texture.
+  bool light(const D3dDraw& d) {
+    if (!S.ps || !S.ps->whole || S.ps == glow || !S.tex[2] || !S.rt[0]) return false;
+    if (!glow) { glow = shader(D3dRes::PixelShader, kGlowPS, (u32)std::size(kGlowPS)); glow->sized = false; glow->whole = true; host_log("post: the light passes end with a smooth glow of %ux%u", S.tex[2]->w, S.tex[2]->h); }
+    float was[2][4], now[2][4] = {{(float)S.tex[2]->w, (float)S.tex[2]->h, 1 / (float)S.tex[2]->w, 1 / (float)S.tex[2]->h}, {(float)S.rt[0]->w, (float)S.rt[0]->h}}; memcpy(was, S.psf[30], sizeof was);
+    D3dRes* ps = S.ps; u32 f[2] = {S.samp[2][5], S.samp[2][6]}; S.ps = glow; ::put(true, 30, now, 2); for (u32 k : {5u, 6u}) Haze::put(S.samp[2][k], 2);
+    g_haze.draw(d); S.ps = ps; ::put(true, 30, was, 2); for (u32 k : {5u, 6u}) Haze::put(S.samp[2][k], f[k - 5]); return true;
   }
   bool draw(const D3dDraw& d) {             // true: done, the draw of the game is not needed
     if (S.vs || S.ps || S.rt[0] != g_back || !S.tex[0] || d.prim != 4) return false;

@@ -27,7 +27,8 @@ static std::map<std::string, int>& config() {
       {"invert_camera_x", 0, "1 turns the camera the other way"}, {"invert_camera_y", 0, "1 swaps up and down"},
       {"renbu_aura", 1, "1 shows the glow around the player at Renbu rank 1 to 3, 0 hides it"}, {"transform", 0, "the officer turns into the evolved outfit: 0 never, 1 in a Musou attack, 2 also while a Tome works, 3 with the first press of the Musou button when the gauge is full"},
       {"cheat_health", 0, "1 keeps the life of the players full"}, {"cheat_musou", 0, "1 fills the Musou gauge again after every attack"}, {"cheat_renbu", 0, "1 keeps the Renbu gauge full"}, {"cheat_attack", 0, "damage dealt by the players: 0 normal, 1 twice, 2 five times, 3 defeats at once"}, {"cheat_time", 0, "1 stops the time limit of a battle"},
-      {"cheat_officers", 0, "1 unlocks every officer of the original game when a save is read; they stay unlocked in it"},
+      {"cheat_horse", 0, "1 makes every horse won after a battle one of the best: heavenly physique, grows in everything"}, {"cheat_weapon", 0, "1 gives every weapon won after a battle attack 100 and four abilities"},
+      {"cheat_officers", 0, "1 unlocks every officer of the original game, for Free Mode and Musou Mode, when a save is read; they stay unlocked in it"},
       {"button_icons", 1, "buttons shown in the menus: 1 Nintendo Switch, 2 PlayStation, 3 Xbox, 0 keyboard keys (also in the menu)"},
       {"render_thread", 1, "1 prepares the drawing on a second core, 0 on the core of the game"},
       {"show_fps", 1, "1 shows the frame rate, the time per frame and the CPU time of the game (also in the menu: + and - together)"}, {"rumble", 50, "strength of the rumble, 0 to 100 (also in the menu)"},
@@ -101,7 +102,7 @@ void hook_60d350(Cpu* c, GuestFn original) {
 u32 g_presents = 0;
 void hook_612290(Cpu* c, GuestFn original) {
   static u32 last = 0; u32 self = c->esi; bool shown = g_presents != last; last = g_presents;
-  if (!plat_vsync() || !shown || !(rd<u32>(c->esp + 4) & 0xFF)) { u64 idle = t_idle, t = plat_ticks(); original(c); t_idle = idle + plat_ticks() - t; return; }
+  if (!plat_vsync() || !shown || !(rd<u32>(c->esp + 4) & 0xFF)) { u64 idle = t_idle, t = plat_ticks(); original(c); t_idle = idle + plat_ticks() - t; g_paced += plat_ticks() - t; return; }
   wr<u32>(c->esp + 4, 0); original(c); wr<u64>(self + 0x10, rd<u64>(self + 8));
   for (u32 o : {0x0u, 0x18u, 0x1Cu, 0x20u, 0x24u}) wr<u32>(self + o, 0);
 }
@@ -137,7 +138,15 @@ static u32 player_unit(u32 i) {
   return units && rd<u32>(u + 0x34) && rd<u32>(u + 0xE8) & 3 && rd<float>(u + 0x104) >= 1 ? u : 0;
 }
 static bool in_musou(u32 unit) { i32 a = rd<i16>(unit + 0x58); return (a >= 0x185 && a <= 0x191) || a == 0x194 || (a >= 0x198 && a <= 0x19A) || a == 0x1A4 || a == 0x1A5 || (a >= 0x1C1 && a <= 0x1C6); }
-void cheats_frame() {
+// DW6_REWARD=<frame>, for tests in a battle: lets the game give four weapons and four horses, as after a victory, into memory nobody reads.
+static void reward_test() {
+  static const u32 at = getenv("DW6_REWARD") ? (u32)atoi(getenv("DW6_REWARD")) : 0; u32 p = rd<u32>(0x75C434); if (!at || g_presents != at || !p || !rd<u32>(p + 0x1F0)) return;
+  u32 to = guest_alloc(0x1000), was[2] = {rd<u32>(p + 0xC8), rd<u32>(p + 0xCC)}, dice = rd<u32>(0x75AB80); wr<u32>(p + 0xC8, 4); wr<u32>(p + 0xCC, 4); guest_call(0x42BDD0, {to}); guest_call(0x42C270, {to});
+  wr<u32>(p + 0xC8, was[0]); wr<u32>(p + 0xCC, was[1]); wr<u32>(0x75AB80, dice);
+  for (u32 k = 0; k < 8; ++k) { u32 w = to + 0x68 + 16 * k; host_log("reward: weapon %u, attack +%u of %u, element %u, abilities %x", rd<u32>(w), rd<u32>(w + 4), rd<u32>(w) < 0xAE ? rd<u8>(0xCB29DC + rd<u32>(w)) : 0, rd<u32>(w + 8), rd<u32>(w + 12)); }
+  for (u32 k = 0; k < 4; ++k) { u32 h = to + 0x148 + 0x3C * k; host_log("reward: horse %u, physique %u, grows %u, speed %u, attack %u, jump %u, destruction %u", rd<u32>(h), rd<u32>(h + 0xC), rd<u32>(h + 0x10), rd<u32>(h + 0x28), rd<u32>(h + 0x30), rd<u32>(h + 0x34), rd<u32>(h + 0x38)); }
+}
+void cheats_frame() { reward_test();
   bool life = config_int("cheat_health"), musou = config_int("cheat_musou"), renbu = config_int("cheat_renbu");
   if (life || musou || renbu) for (u32 i = 0; i < 2; ++i) if (u32 u = player_unit(i)) {
     if (life) wr<u32>(u + 0x104, rd<u32>(u + 0x100));
@@ -146,7 +155,31 @@ void cheats_frame() {
   }
   // the battle's clock at +20 goes on, because the events of a stage wait for it; the limit at +24 moves along (60 ticks a second, 90 minutes)
   if (config_int("cheat_time")) if (u32 s = rd<u32>(0x75C4DC)) { u32 now = rd<u32>(s + 0x20), most = rd<u32>(s + 0x24); if (rd<u32>(s + 0x28) == 5 && most && now < most) wr<u32>(s + 0x24, now + 324000); }
-  static u32 n = 0; if (config_int("cheat_officers") && g_ready && n++ % 60 == 0) { u32 k = 0; for (u32 i = 0; i < 41; ++i) if (u32 at = kOpt + 0xBFC + 0xA8 * i; !rd<u8>(at)) wr<u8>(at, 1), ++k; if (k) host_log("cheats: %u officers unlocked", k); }
+  // Free Mode asks for a flag per officer. Musou Mode has a list of its own: 17 stories at +29C4, and a story needs its first chapter to be open (+2650, 20 bytes each).
+  static u32 n = 0; if (config_int("cheat_officers") && g_ready && n++ % 60 == 0) {
+    u32 k = 0, m = 0; auto open = [](u32 at, u32& count) { if (!rd<u8>(at)) wr<u8>(at, 1), ++count; };
+    const u32 flag = rd<u32>(0x4039DD);     // from the game's own test "is officer X there": the mod keeps the records in a table of its own, the ones in the save object are only a copy
+    for (u32 i = 0; i < 41; ++i) open(kOpt + flag + 0xA8 * i, k);
+    for (u32 i = 0; i < 17; ++i) { open(kOpt + 0x29C4 + 4 * i, m); u32 none = 0, first = rd<u8>(0xCA11C0 + 6 * i); if (first <= 0x2C) open(kOpt + 0x2650 + 20 * first, none); }
+    if (k + m) host_log("cheats: %u officers and %u stories unlocked", k, m);
+  }
+}
+// What a battle gives: every weapon and every horse is rolled by one function each. The results screen, the owned list and the save take the
+// record as it is. Weapon (16 bytes): row, attack bonus, element (3 none), abilities as bits 0 to 9. CB29DC: attack of each row before the bonus.
+static u32 roll(u32 n) { u32 v = rd<u32>(0x75AB80) * 0x41C64E6D + 0x3039; wr<u32>(0x75AB80, v); return (v >> 16) % n; }   // the game's own dice
+void hook_42bb50(Cpu* c, GuestFn original) {
+  u32 w = rd<u32>(c->esp + 4); original(c); u32 row = rd<u32>(w); if (!config_int("cheat_weapon") || row >= 0xAE) return;
+  u32 base = rd<u8>(0xCB29DC + row), has = rd<u32>(w + 12); if (base < 50 || base > 100) base = row % 3 == 1 ? 64 : row % 3 ? 56 : 60;
+  while (__builtin_popcount(has & 0x3FF) < 4) { u32 bit = roll(10); if (bit != 1 || rd<u32>(w + 8) != 3) has |= 1u << bit; }   // ability 1 needs an element
+  wr<u32>(w + 4, 100 - base); wr<u32>(w + 12, has); host_log("cheats: weapon %u, attack 100, abilities %x", row, has);
+}
+// Horse (0x3C bytes): breed, name, +C physique (3 is the best), +10 what it grows in (15: everything), +28 speed, +2C slow gait, +30 attack, +34 jump,
+// +38 destruction. The last five come from tables by breed and physique, up to 5 below and 4 above.
+void hook_42bed0(Cpu* c, GuestFn original) {
+  u32 h = rd<u32>(c->esp + 8); original(c); u32 breed = rd<u32>(h); if (!config_int("cheat_horse") || breed > 5) return;
+  u32 i = 3 + 4 * breed; wr<u32>(h + 0xC, 3); wr<u32>(h + 0x10, 15); const u32 stat[] = {rd<u16>(0x70E908 + 2 * i), rd<u8>(0x70E938 + i), rd<u8>(0x70E950 + i), rd<u16>(0x70E968 + 2 * i), rd<u8>(0x70E998 + i)};
+  for (u32 k = 0; k < 5; ++k) wr<u32>(h + 0x28 + 4 * k, std::min(stat[k] + roll(5), 500u));
+  host_log("cheats: horse of breed %u, speed %u, attack %u, jump %u, destruction %u", breed, rd<u32>(h + 0x28), rd<u32>(h + 0x30), rd<u32>(h + 0x34), rd<u32>(h + 0x38));
 }
 // The damage of one hit: EDI who strikes, EAX who is hit, [esp+4] a record with the damage at +4. The original limits it to 1 to 1000.
 void hook_4db6f0(Cpu* c, GuestFn original) {

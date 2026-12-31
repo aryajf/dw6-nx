@@ -10,7 +10,7 @@ Rilis pertama Dynasty Warriors 6 untuk Nintendo Switch (homebrew, Atmosphere).
 - Graphics: FXAA atau SMAA, jarak pandang, detail prajurit, jarak kabut, bayangan lebih tajam dan stabil, sudut pandang kamera. Semuanya mati di awal.
 - Auras: Aura Renbu, aura evolusi dengan petir atau api, berubah wujud saat Musou.
 - Weapons: 16 senjata dan jurus alternatif, per perwira atau semuanya.
-- Cheats: nyawa, Musou, dan Renbu penuh, kekuatan serangan, tanpa batas waktu, buka semua perwira.
+- Cheats: nyawa, Musou, dan Renbu penuh, kekuatan serangan, tanpa batas waktu, buka semua perwira, selalu dapat kuda terbaik, selalu dapat senjata terbaik (attack 100 dan 4 ability).
 - Challenges, dengan senjata mythic dan kuda para raja.
 - Ikon tombol Nintendo Switch, PlayStation, atau Xbox.
 - Penajam movie.
@@ -22,7 +22,10 @@ Rilis pertama Dynasty Warriors 6 untuk Nintendo Switch (homebrew, Atmosphere).
 **Diperbaiki**
 - Layar pemain 2 hitam.
 - Musik menu utama tidak mulai.
-- Beban CPU di Hu Lao Gate dikurangi.
+- Framedrop: animasi tulang, panggilan Direct3D, dan antrean ke GPU dibuat lebih ringan (Hu Lao Gate, Chang Ban, Xia Pi).
+- Draw Distance dan Soldier Detail tinggi: jarak model halus sekarang menyesuaikan diri dengan beban GPU dan CPU.
+- DYNAMIC LIGHTING: cahaya di Switch tidak lagi kotak-kotak dan lebih murah untuk GPU.
+- Cheat buka semua perwira sekarang benar-benar membuka semuanya, di Free Mode dan Musou Mode.
 - Suara pilihan menu yang hilang.
 - Force close saat memilih warhorse di Camp dan Preparation.
 - Framedrop saat memilih karakter di Story Mode.
@@ -30,4 +33,4 @@ Rilis pertama Dynasty Warriors 6 untuk Nintendo Switch (homebrew, Atmosphere).
 
 **Yang perlu diketahui**
 - Jarak pandang, detail prajurit, jarak kabut, bayangan tajam, SMAA, dan DYNAMIC LIGHTING menambah beban. Kalau fps turun, matikan jarak pandang lebih dulu.
-- Opsi baru dan perbaikan layar pemain 2, musik menu, serta Hu Lao Gate sudah diuji di PC, belum di konsol.
+- Perbaikan framedrop, DYNAMIC LIGHTING, dan ketiga cheat di atas sudah diuji di PC, belum di konsol.

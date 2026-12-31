@@ -3,13 +3,14 @@
 #include "host.h"
 
 struct D3dLevel { u32 mem, pitch, bytes, w, h; bool dirty, locked; };
-struct D3dRes {                             // texture, surface, buffer, shader, declaration, query
+struct alignas(64) D3dRes {                             // texture, surface, buffer, shader, declaration, query
   enum Type { Texture, CubeTexture, Surface, VertexBuffer, IndexBuffer, VertexDecl, VertexShader, PixelShader, Query, StateBlock } type;
   u32 guest = 0, usage = 0, format = 0, pool = 0, w = 0, h = 0, size = 0, mem = 0;
+  bool dirty = true, sent = false, whole = false; u32 rev = 0; D3dRes* parent = nullptr; void* twin = nullptr;   // up to here one cache line: what every draw reads. sent: a buffer the render thread has
   std::vector<D3dLevel> levels;             // faces * mips
-  u32 mips = 1; D3dRes* parent = nullptr; u32 sub = 0; std::vector<u32> children;
+  u32 mips = 1; u32 sub = 0; std::vector<u32> children;
   std::vector<u32> code;                    // shader tokens or declaration elements
-  bool dirty = true; u32 dirty_lo = 0, dirty_hi = 0, rev = 0, lock_lo = 0, lock_hi = 0; void* gpu = nullptr; u32 samples = 0; bool ms = false, ms_dirty = false; void* gpu_ms = nullptr; u32 gw = 0, gh = 0; bool haze = false, sized = false; void* twin = nullptr;   // gw, gh: size of the image when it is not w x h (Scale below); twin: see render_thread.cpp; rev counts locks; lock_* is the range of the last one
+  u32 dirty_lo = 0, dirty_hi = 0, lock_lo = 0, lock_hi = 0; void* gpu = nullptr; u32 samples = 0; bool ms = false, ms_dirty = false; void* gpu_ms = nullptr; u32 gw = 0, gh = 0; bool haze = false, sized = false;   // gw, gh: size of the image when it is not w x h (Scale below); twin: see render_thread.cpp; rev counts locks; lock_* is the range of the last one
 };
 // Anti-aliasing: the game draws the scene into a texture of the screen's size and only then on the screen, so a multisampled back
 // buffer would smooth nothing but the menus. Instead the scene itself gets an image with `samples` samples (gpu_ms). It is used from
@@ -26,6 +27,9 @@ struct D3dState {
   void word(u32 i) { if (delta.n < 64) delta.at[delta.n++] = (u16)i; else delta.all = true; }
 };
 inline D3dRes* ms_owner(D3dRes* r) { return r && r->parent ? r->parent : r; }
+// Shaders that write every pixel of the target (D3dRes::whole): nothing that was in it matters and there are no edges in it, so the image
+// with several samples is not needed any more. True: other images are to be bound.
+inline bool ms_whole(const D3dState& s) { D3dRes* c = ms_owner(s.rt[0]); if (!c || !s.ps || !s.ps->whole || !c->ms) return false; c->ms = c->ms_dirty = false; return true; }
 inline bool ms_clear(const D3dState& s, u32 flags) {   // true: other images are to be bound
   D3dRes *c = ms_owner(s.rt[0]), *z = s.ds; if (!c || !(flags & 1)) return false;
   bool on = flags & 2 && z && c->samples && c->samples == z->samples, was = c->ms || (z && z->ms); if (!on && !c->ms) return false;

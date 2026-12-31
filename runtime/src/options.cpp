@@ -42,6 +42,8 @@ const Row kCheats[] = {
   {"Full Renbu", "cheat_renbu", "The Renbu gauge stays full.", 0, 1, 1, OnOff, kLive},
   {"Attack Power", "cheat_attack", "Damage that the players deal.", 0, 3, 1, "Normal|2x|5x|One Hit", kLive},
   {"No Time Limit", "cheat_time", "The 90 minutes of a battle do not run out.", 0, 1, 1, OnOff, kLive},
+  {"Always Get the Best Horse", "cheat_horse", "Every horse won after a battle has a heavenly physique and eyes that consider the world.", 0, 1, 1, OnOff, kLive},
+  {"Always Get the Best Weapon", "cheat_weapon", "Every weapon won after a battle has attack 100 and four abilities.", 0, 1, 1, OnOff, kLive},
   {"Unlock All Officers", "cheat_officers", "Officers stay unlocked in your save, also when this is off again.", 0, 1, 1, OnOff},
 };
 const Row kLanguage[] = {

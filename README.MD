@@ -2,7 +2,7 @@
 
 Port native Dynasty Warriors 6 (PC) + mod DW6 Overhaul 2.0 ke Nintendo Switch homebrew, lewat recompile statis x86 -> C++ -> AArch64 dan renderer deko3d.
 
-**Status v1.0: jalan di Switch dengan movie bersuara dan fitur mod. Pertempuran di run10 (720p) rata-rata 59,6 fps, terendah 55,2. Menu utama sudah jalan di konsol (run12, run13). Opsi gambar, aura, senjata, cheat, bahasa, dan perbaikan setelah run13 baru teruji di PC.** Rincian per tahap ada di [PLAN.MD](PLAN.MD).
+**Status v1.0: jalan di Switch dengan movie bersuara dan fitur mod. Pertempuran di run10 (720p) rata-rata 59,6 fps, terendah 55,2. Menu utama sudah jalan di konsol (run12, run13). Opsi gambar, aura, senjata, cheat, bahasa, dan perbaikan setelah run15 baru teruji di PC.** Rincian per tahap ada di [PLAN.MD](PLAN.MD).
 
 ## Yang dibutuhkan
 
@@ -63,7 +63,7 @@ Settings punya enam halaman, dipindah dengan L dan R; tiap entri punya keteranga
 - **Graphics**: resolusi, resolusi dinamis, kualitas anti-aliasing, penghalus tepi (FXAA atau SMAA), jarak pandang, detail prajurit, jarak kabut, ketajaman bayangan, bayangan stabil, sudut pandang kamera. Bawaannya sama dengan game asli.
 - **Auras**: Aura Renbu, aura evolusi (petir, api, atau keduanya), berubah wujud, cahaya Musou penuh, aura Tome, Renbu tertahan.
 - **Weapons**: 16 senjata dan jurus alternatif dari Dynasty Warriors 8, satu per perwira atau semuanya. Hanya di sini, karena data senjata dibaca sekali saat game mulai.
-- **Cheats**: nyawa, Musou, dan Renbu penuh, kekuatan serangan, tanpa batas waktu, buka semua perwira. Yang terakhir hanya di sini, karena mengubah save dan tidak bisa ditarik kembali.
+- **Cheats**: nyawa, Musou, dan Renbu penuh, kekuatan serangan, tanpa batas waktu, selalu dapat kuda terbaik, selalu dapat senjata terbaik, buka semua perwira. Dua yang di tengah memperbaiki setiap kuda dan senjata yang dimenangkan (kuda: fisik "heavenly", tumbuh di semua sifat; senjata: attack 100 dan 4 ability), tidak menambah jumlahnya. Yang terakhir membuka perwira di Free Mode dan cerita di Musou Mode; hanya di sini, karena mengubah save dan tidak bisa ditarik kembali.
 - **Language**: English (bawaan), Bahasa Indonesia, Jepang, Cina (aksara sederhana). Berlaku untuk menu port ini: menu utama, Settings, Update Game, dan menu + dan -. Teks di dalam game tetap Inggris, karena data game yang dipakai (`LINKDATA_UK`) hanya berisi bahasa itu.
 
 **Update Game** mencari rilis terbaru di `github.com/aryajf/dw6-nx`, mengunduh `dw6-nx.nro`, memeriksa ukuran dan SHA-256-nya, lalu mengganti NRO yang terpasang. Kalau versinya sama tetapi file rilisnya sudah diganti (SHA-256 berbeda), update tetap ditawarkan. Game menutup sesudahnya dan perlu dibuka lagi. Folder `mods/`, `movie/`, dan save tidak disentuh.
@@ -97,9 +97,9 @@ Entri kualitas gambar: `light_haze=1` menggambar asap di belakang menu (misalnya
 
 Ikon tombol di menu game: `button_icons=1` Nintendo Switch, 2 PlayStation, 3 Xbox, 0 tombol keyboard seperti aslinya. Ikon mengikuti letak tombol: A di Switch (kanan) sama dengan lingkaran di PlayStation dan B di Xbox. Tutorial di dalam pertempuran tetap menyebut tombol keyboard.
 
-Opsi gambar, semuanya mati di bawaan: `edge_smoothing` (1 FXAA, 2 SMAA), `movie_sharpness` (1 ringan, 2 kuat), `camera_view` (0 dekat, 1 normal, sampai 4 paling lebar), `draw_distance` (1 jauh, 2 sangat jauh; satu pemain), `soldier_detail` (1, 2; satu pemain), `fog_reach` (1 1,5x, 2 2x, 3 3x), `shadow_size` (1 1536, 2 2048), `shadow_steady=1`. `language`: 0 Inggris, 1 Indonesia, 2 Jepang, 3 Cina. Jarak pandang kira-kira menggandakan jumlah draw call di Hu Lao Gate, jadi opsi itu yang paling mungkin menurunkan fps.
+Opsi gambar, semuanya mati di bawaan: `edge_smoothing` (1 FXAA, 2 SMAA), `movie_sharpness` (1 ringan, 2 kuat), `camera_view` (0 dekat, 1 normal, sampai 4 paling lebar), `draw_distance` (1 jauh, 2 sangat jauh; satu pemain), `soldier_detail` (1, 2; satu pemain), `fog_reach` (1 1,5x, 2 2x, 3 3x), `shadow_size` (1 1536, 2 2048), `shadow_steady=1`. `language`: 0 Inggris, 1 Indonesia, 2 Jepang, 3 Cina. Jarak pandang kira-kira menggandakan jumlah draw call di Hu Lao Gate, jadi opsi itu yang paling mungkin menurunkan fps. Di Switch jarak model halus (prajurit, benda, pohon) mengecil sendiri saat GPU atau CPU tidak sampai 60 fps dan kembali saat ada waktu lagi.
 
-Entri fitur mod: `outfit_unlock=1`, `challenges=0`, `renbu_hold=1`, `renbu_aura=1`, `musou_glow=0`, `tome_aura=1`, `evolved_aura=1` (0 mati, 1 petir, 2 api, 3 keduanya), `transform=0` (1 selama Musou, 2 Musou dan Tome, 3 tombol Musou), `set_<perwira>=0` senjata alternatif, `cheat_health`, `cheat_musou`, `cheat_renbu`, `cheat_time`, `cheat_officers`, dan `cheat_attack` (0 normal, 1 2x, 2 5x, 3 sekali pukul).
+Entri fitur mod: `outfit_unlock=1`, `challenges=0`, `renbu_hold=1`, `renbu_aura=1`, `musou_glow=0`, `tome_aura=1`, `evolved_aura=1` (0 mati, 1 petir, 2 api, 3 keduanya), `transform=0` (1 selama Musou, 2 Musou dan Tome, 3 tombol Musou), `set_<perwira>=0` senjata alternatif, `cheat_health`, `cheat_musou`, `cheat_renbu`, `cheat_time`, `cheat_officers`, `cheat_horse`, `cheat_weapon`, dan `cheat_attack` (0 normal, 1 2x, 2 5x, 3 sekali pukul).
 
 Entri untuk mod dan kinerja: `mods=1` memakai folder `mods/`, `mod_movies=1` memakai movie HD, `movie_hardware=1` memakai dekoder video Switch, `render_thread=1` menjalankan bagian grafis di thread sendiri (0 = cara lama), `msaa=4` atau `2` jumlah sampel saat ANTI-ALIASING menyala. `antialiasing` hanya berlaku selama belum ada save.
 

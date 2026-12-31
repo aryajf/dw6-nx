@@ -46,14 +46,13 @@ static inline void n_48e910(CPU) {
 }
 
 // Matrix from scale, quaternion and position.
-static inline void n_4ecb00(CPU) {
-  u32 out = ARG(1), sc = ARG(2), qu = ARG(3), po = ARG(4);
+static inline void mat_pose(u32 out, u32 sc, u32 qu, u32 po) {
   float x = rd<float>(qu), y = rd<float>(qu + 4), z = rd<float>(qu + 8), w = rd<float>(qu + 12), sx = rd<float>(sc), sy = rd<float>(sc + 4), sz = rd<float>(sc + 8), px = rd<float>(po), py = rd<float>(po + 4), pz = rd<float>(po + 8);
   float x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, yy = y * y2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2, yz = z * y2, xz = x * z2, xy = y * x2;
   v4(out, V4{(1.0f - yy - zz) * sx, (xy + wz) * sx, (xz - wy) * sx, 0}); v4(out + 16, V4{(xy - wz) * sy, (1.0f - zz - xx) * sy, (yz + wx) * sy, 0});
   v4(out + 32, V4{(xz + wy) * sz, (yz - wx) * sz, (1.0f - xx - yy) * sz, 0}); v4(out + 48, V4{px, py, pz, 1.0f});
-  G(eax) = out; G(ecx) = sc; NRET(0);
 }
+static inline void n_4ecb00(CPU) { u32 out = ARG(1), sc = ARG(2); mat_pose(out, sc, ARG(3), ARG(4)); G(eax) = out; G(ecx) = sc; NRET(0); }
 
 // Finds the key frame that ends the interval around t and returns the position inside the interval.
 static inline float key_search(u32 n_, u32 base, float tf, u32* index) {
@@ -76,6 +75,87 @@ static inline void n_669b40(CPU) {
   u32 self = G(ecx), a = self + ARG(1) * 8, n = rd<u32>(a + 4), first = rd<u32>(a + 8), k; double t = key_search(n, ((first + n) << 4) + self, ARGF(2), &k);
   u32 e = ((first + k) << 4) + self; double v = (((double)rd<float>(e) * t + (double)rd<float>(e + 4)) * t + (double)rd<float>(e + 8)) * t + (double)rd<float>(e + 12);
   G(eax) = e; PUSH_ST((double)(float)v); NRET(2);
+}
+
+// ---- animation of the skeletons, most of the work of the game's four worker threads. All channels of a track at one time: a channel whose keys
+// lie at the same times as the channel's before it needs no search of its own, so the last place is tried first.
+struct Track {
+  u32 at; float t; u32 k = 0;
+  float operator()(u32 ch) {
+    u32 a = at + ch * 8, n = rd<u32>(a + 4), first = rd<u32>(a + 8), times = ((first + n) << 4) + at; float f;
+    if (float lo, hi; k && k < n && (lo = rd<float>(times + 4 * k - 4)) <= t && (hi = rd<float>(times + 4 * k)) > t) f = (float)(((double)t - lo) / ((double)hi - lo));
+    else f = key_search(n, times, t, &k);
+    u32 e = ((first + k) << 4) + at; double d = f;
+    return (float)((((double)rd<float>(e) * d + (double)rd<float>(e + 4)) * d + (double)rd<float>(e + 8)) * d + (double)rd<float>(e + 12));
+  }
+};
+static inline void quat_unit(u32 at) {
+  V4 q = v4(at); double x = q[0], y = q[1], z = q[2], w = q[3]; float len = (float)sqrt((double)(float)(x * x + y * y + z * z + w * w)); v4(at, q * (float)(1.0 / (double)len));
+}
+// Scale, rotation and position of a bone (pointers at self +38, +3C, +40): from the track, the rest from the skeleton. False: a rotation of three numbers.
+static inline bool bone_track(u32 self, u32 at, u32 bone, float time) {
+  wr<u32>(self + 0x44, bone); u32 kind = rd<u32>(at); if (kind > 6) return true;
+  static const u8 kRot[7] = {0, 3, 4, 3, 4, 3, 4}; u32 rest = rd<u32>(rd<u32>(self + 0x30) + 4) + 48 * bone, sc = rest, qu = rest + 16, po = rest + 32, ch = 0, rot = kRot[kind]; Track v{at, time};
+  if (kind >= 5) { sc = self; for (u32 i = 0; i < 3; ++i) wr<float>(self + 4 * i, v(ch++)); }
+  if (rot) { qu = self + 16; for (u32 i = 0; i < rot; ++i) wr<float>(qu + 4 * i, v(ch++)); if (rot == 4) quat_unit(qu); }
+  if (kind >= 3) { po = self + 32; for (u32 i = 0; i < 3; ++i) wr<float>(po + 4 * i, v(ch++)); }
+  wr<u32>(self + 0x38, sc); wr<u32>(self + 0x3C, qu); wr<u32>(self + 0x40, po); return rot != 3;
+}
+static inline void n_666270(CPU) { G(eax) = bone_track(G(ecx), ARG(1), ARG(2), ARGF(3)); NRET(3); }
+// The bones an animation moves, at a time inside its length, into the pose.
+static inline void n_667c20(CPU) {
+  u32 self = G(ecx), anim = rd<u32>(ARG(2) + 12); float t = ARGF(3), end = rd<float>(anim + 16); if (t < 0) t = 0; else if (end < t) t = end;
+  u32 own = rd<u32>(self), set = anim + ((rd<u32>(anim + 4 * ARG(1) + 32) + 2) << 4), rest = rd<u32>(rd<u32>(rd<u32>(rd<u32>(own + 8) + 48) + 12) + 4 * rd<u32>(own));
+  u32 b = (u32)G(esp) - 0x48, map = rd<u32>(rest), n = rd<u16>(set); i32 bones = rd<i16>(map + 6); wr<u32>(b + 0x30, rest);   // b: the original's local, with what an earlier track left in it
+  for (u32 i = 0; i < n; ++i) {
+    i32 k = rd<i32>(set + 8 * i + 4); if (k >= bones) continue;
+    i32 bone = rd<i16>(map + 2 * (u32)k + 12); if (bone < 0) continue;
+    bone_track(b, set + (rd<u32>(set + 8 * i + 8) << 4), (u32)bone, t); bone = (i32)rd<u32>(b + 0x44);
+    u32 out = rd<u32>(self + 4) + 48 * (u32)bone, sc = rd<u32>(b + 0x38); float x = rd<float>(sc), y = rd<float>(sc + 4), z = rd<float>(sc + 8);
+    wr<float>(out, x); wr<float>(out + 4, y); wr<float>(out + 8, z); wr<u32>(out + 12, 1); v4(out + 16, v4(rd<u32>(b + 0x3C))); v4(out + 32, v4(rd<u32>(b + 0x40)));
+  }
+  NRET(3);
+}
+// Bone matrices from the parent's space to the model's, parents first.
+static inline void n_6674b0(CPU) {
+  u32 a = ARG(1), n = rd<u16>(rd<u32>(a) + 10), bones = rd<u32>(a + 4), m = rd<u32>(G(ecx) + 16);
+  for (u32 i = 1; i < n; ++i) { u32 out = m + 64 * i; mat_mul(out, m + (rd<u32>(bones + 48 * i + 12) << 6), out); }
+  NRET(1);
+}
+// The pose as matrices. Skeletons without scales take another way in the original.
+#define SKELETON(self) rd<u32>(rd<u32>(rd<u32>(rd<u32>((self) + 12) + 48) + 12) + 4 * rd<u32>((self) + 4))
+#define NATIVE_IF_667190 (rd<u8>(rd<u32>(SKELETON(G(ecx)))) & 1)
+static inline void n_667190(CPU) {
+  u32 self = G(ecx), n = rd<u16>(rd<u32>(SKELETON(self)) + 10), pose = rd<u32>(ARG(1) + 4), m = rd<u32>(self + 16);
+  for (u32 i = 0; i < n; ++i) mat_pose(m + 64 * i, pose + 48 * i, pose + 48 * i + 16, pose + 48 * i + 32);
+  NRET(1);
+}
+// The matrices the vertex shaders read: three rows for every bone of every mesh, from the skin to where the bone is now.
+static inline void n_667820(CPU) {
+  u32 self = G(ecx), other = rd<u32>(self + 20), mats[2] = {rd<u32>(self + 16), other ? rd<u32>(other + 12) : 0}, own = rd<u32>(self + 12), sk = SKELETON(self), out = rd<u32>(self + 40), last = 0xFFFFFFFF;
+  auto matrix = [&](u32 v) { return mats[v >> 31] + (v << 6); };
+  for (u32 i = 0, parts = rd<u32>(sk + 12) + rd<u32>(sk + 8); i < parts; ++i) {
+    u32 part = rd<u32>(sk + 36 + 4 * i), meshes = rd<u32>(part + 16);
+    for (u32 k = 0; k < meshes; ++k) {
+      u32 id = rd<u32>(rd<u32>(rd<u32>(own + 84) + 4 * rd<u32>(part + 20 + 4 * k) + 4) + 8); if (id == last) continue;
+      last = id; u32 e = rd<u32>(rd<u32>(own + 68) + 4 * id + 4), n = rd<u32>(e); e += 4;
+      for (; n; --n, e += 12, out += 48) {
+        u32 from = rd<u32>(e), a = rd<u32>(e + 4), b = rd<u32>(e + 8), m = matrix(b); V4 r[4] = {v4(m), v4(m + 16), v4(m + 32), v4(m + 48)};
+        if (a != b) {
+          u32 skin = rd<u32>((from >> 31 ? rd<u32>(other + 8) : own) + 64) + (from << 6) + 16; V4 q[4];
+          for (u32 j = 0; j < 4; ++j) { V4 x = v4(skin + 16 * j); q[j] = r[0] * x[0] + r[1] * x[1] + r[2] * x[2] + r[3] * x[3]; }
+          memcpy(r, q, sizeof r);
+        }
+        V4 p = __builtin_shufflevector(r[0], r[2], 0, 4, 1, 5), q = __builtin_shufflevector(r[1], r[3], 0, 4, 1, 5), z = __builtin_shufflevector(r[0], r[2], 2, 6, 3, 7), w = __builtin_shufflevector(r[1], r[3], 2, 6, 3, 7);
+        v4(out, __builtin_shufflevector(p, q, 0, 4, 1, 5)); v4(out + 16, __builtin_shufflevector(p, q, 2, 6, 3, 7)); v4(out + 32, __builtin_shufflevector(z, w, 0, 4, 1, 5));
+      }
+    }
+  }
+  NRET(0);
+}
+// out = v * matrix
+static inline void n_410ed0(CPU) {
+  u32 out = ARG(1), m = ARG(2), in = ARG(3); V4 v = v4(in); v4(out, v4(m) * v[0] + v4(m + 16) * v[1] + v4(m + 32) * v[2] + v4(m + 48) * v[3]); G(eax) = out; NRET(0);
 }
 
 // Texture filter bits of every sampler in a list. The original copies 304 bytes and asks for the settings again per sampler.

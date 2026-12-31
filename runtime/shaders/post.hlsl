@@ -11,28 +11,17 @@ sampler2D s0 : register(s0); sampler2D s1 : register(s1); sampler2D s2 : registe
 struct Out { float4 pos : POSITION; float2 uv : TEXCOORD0; };
 Out QuadVS(float4 pos : POSITION, float2 uv : TEXCOORD0) { Out o; o.pos = float4(pos.xy + v_shift.xy, 0, 1); o.uv = uv; return o; }
 
-// ---- FXAA: the method of Timothy Lottes' FXAA 3.11 "quality" with fewer steps along the edge
+// ---- FXAA: the short version of Timothy Lottes' FXAA 3.11 (the one for consoles): five pictures points decide, four more along the edge smooth it
 float4 At(float2 uv) { return tex2Dlod(s0, float4(uv, 0, 0)); }
 float Luma(float2 uv) { return dot(At(uv).rgb, float3(0.299, 0.587, 0.114)); }
-static const int kSteps = 6; static const float kStep[kSteps] = {1.0, 1.5, 2.0, 2.0, 4.0, 8.0};
 float4 FxaaPS(float2 uv : TEXCOORD0) : COLOR {
-  const float2 px = p_size.xy; const float4 mid = At(uv); const float m = dot(mid.rgb, float3(0.299, 0.587, 0.114));
-  const float n = Luma(uv + float2(0, -px.y)), s = Luma(uv + float2(0, px.y)), w = Luma(uv + float2(-px.x, 0)), e = Luma(uv + float2(px.x, 0));
-  const float hi = max(m, max(max(n, s), max(w, e))), lo = min(m, min(min(n, s), min(w, e))), range = hi - lo;
-  [branch] if (range < max(0.0312, hi * 0.125)) return mid * p_color;
-  const float nw = Luma(uv - px), se = Luma(uv + px), ne = Luma(uv + float2(px.x, -px.y)), sw = Luma(uv + float2(-px.x, px.y));
-  const float a = saturate(abs((2 * (n + s + w + e) + nw + ne + sw + se) / 12 - m) / range), b = (3 - 2 * a) * a * a, sub = b * b * 0.6;
-  const bool flat = abs(nw + sw - 2 * w) + 2 * abs(n + s - 2 * m) + abs(ne + se - 2 * e) >= abs(nw + ne - 2 * n) + 2 * abs(w + e - 2 * m) + abs(sw + se - 2 * s);
-  const float l1 = flat ? n : w, l2 = flat ? s : e, g1 = abs(l1 - m), g2 = abs(l2 - m); const bool first = g1 >= g2;
-  const float most = 0.25 * max(g1, g2), side = (flat ? px.y : px.x) * (first ? -1 : 1), edge = 0.5 * ((first ? l1 : l2) + m);
-  const float2 across = flat ? float2(0, side) : float2(side, 0), along = flat ? float2(px.x, 0) : float2(0, px.y);
-  float2 p = uv + 0.5 * across - along, q = uv + 0.5 * across + along; float ep = Luma(p) - edge, eq = Luma(q) - edge; bool dp = abs(ep) >= most, dq = abs(eq) >= most;
-  [unroll] for (int i = 0; i < kSteps; ++i) {
-    [branch] if (!dp) { p -= along * kStep[i]; ep = Luma(p) - edge; dp = abs(ep) >= most; }
-    [branch] if (!dq) { q += along * kStep[i]; eq = Luma(q) - edge; dq = abs(eq) >= most; }
-  }
-  const float d1 = flat ? uv.x - p.x : uv.y - p.y, d2 = flat ? q.x - uv.x : q.y - uv.y; const bool good = ((d1 < d2 ? ep : eq) < 0) != (m < edge);
-  return float4(At(uv + across * max(good ? 0.5 - min(d1, d2) / (d1 + d2) : 0, sub)).rgb, mid.a) * p_color;
+  const float2 px = p_size.xy; const float3 grey = float3(0.299, 0.587, 0.114); const float4 mid = At(uv); const float m = dot(mid.rgb, grey);
+  const float nw = Luma(uv - 0.5 * px), se = Luma(uv + 0.5 * px), ne = Luma(uv + float2(0.5, -0.5) * px) + 1.0 / 384, sw = Luma(uv + float2(-0.5, 0.5) * px);
+  const float hi = max(max(nw, ne), max(sw, se)), lo = min(min(nw, ne), min(sw, se));
+  [branch] if (max(hi, m) - min(lo, m) < max(0.04, hi * 0.125)) return mid * p_color;
+  const float a = sw - ne, b = se - nw; const float2 dir = normalize(float2(a + b, a - b)), far = clamp(dir / (min(abs(dir.x), abs(dir.y)) * 8), -2, 2);
+  const float3 near = At(uv - 0.5 * dir * px).rgb + At(uv + 0.5 * dir * px).rgb, wide = 0.25 * (near + At(uv - 2 * far * px).rgb + At(uv + 2 * far * px).rgb); const float l = dot(wide, grey);
+  return float4(l < min(lo, m) || l > max(hi, m) ? 0.5 * near : wide, mid.a) * p_color;
 }
 
 // ---- SMAA 1x, the reference (third_party/DW6-Overhaul/src/gfx/shaders/smaa, MIT) with the settings of its medium preset
@@ -63,4 +52,17 @@ float4 SharpPS(float2 uv : TEXCOORD0) : COLOR {
   const float3 low = min(lo, e) / max(4 * hi, 1.0 / 65536), high = (1 - max(hi, e)) / min(4 * lo - 4, -1.0 / 65536), l3 = max(-low, high);
   const float k = max(-0.1875, min(max(l3.r, max(l3.g, l3.b)), 0)) * p_more.x * (1 - 0.5 * noise);
   return float4(saturate((k * (b + d + f + h) + e) / (4 * k + 1)), mid.a) * p_color;
+}
+
+// ---- the last of the light passes: scene * c17 + glow * c16, as in the game. The glow is a small picture; four samples between its points
+// give the smooth curve of a cubic B-spline over 4 x 4 of them. Half a step of noise replaces the bands of 8 bits.
+float4 g_glow : register(c16); float4 g_scene : register(c17);
+float4 g_small : register(c30);     // w, h, 1/w, 1/h of the glow
+float4 g_screen : register(c31);    // w, h of the target
+float4 GlowPS(float2 uv : TEXCOORD0) : COLOR {
+  const float2 p = uv * g_small.xy - 0.5, f = frac(p), i = p - f + 0.5, g = 1 - f, f2 = f * f, a = g * g * g / 6, d = f2 * f / 6, b = 2.0 / 3 - f2 + 3 * d, hi = 1 - a - b;
+  const float2 lo = a + b, u = (i - 1 + b / lo) * g_small.zw, v = (i + 1 + d / hi) * g_small.zw;
+  const float4 glow = lerp(lerp(tex2D(s2, v), tex2D(s2, float2(u.x, v.y)), lo.x), lerp(tex2D(s2, float2(v.x, u.y)), tex2D(s2, u), lo.x), lo.y), scene = tex2D(s0, uv);
+  const float noise = frac(52.9829189 * frac(dot(uv * g_screen.xy, float2(0.06711056, 0.00583715)))) - 0.5;
+  return min(g_glow.x * glow + float4(scene.rgb * g_scene.x, scene.a) + noise / 255, 1);
 }

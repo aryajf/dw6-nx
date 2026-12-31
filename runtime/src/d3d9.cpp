@@ -21,8 +21,13 @@ Gpu* g_gpu; D3dState S; u32 g_dev, g_d3d; D3dRes *g_back, *g_depth; u32 g_params
 constexpr u32 kSlots = 1 << 17; void* g_slots[kSlots]; std::vector<u32> g_spare; u32 g_slot_n = 1;
 void bind_slot(u32 guest, void* host) { u32 i; if (g_spare.empty()) { if (g_slot_n == kSlots) { host_log("d3d9: too many objects"); plat_exit(3); } i = g_slot_n++; } else { i = g_spare.back(); g_spare.pop_back(); } g_slots[i] = host; wr<u32>(guest + 8, i); }
 void* slot(u32 guest) { u32 i = rd<u32>(guest + 8); return i < kSlots ? g_slots[i] : nullptr; }
-u64 g_draws, g_frames;
-D3dRes* res(u32 p) { if (!p) return nullptr; D3dRes* r = (D3dRes*)slot(p); return r && r->guest == p ? r : nullptr; }
+u64 g_draws, g_frames, g_vertices, g_vertices_all;
+D3dRes* g_seen[2048]; D3dRes*& seen(u32 p) { return g_seen[(p >> 4 ^ p >> 15) & 2047]; }   // the way over the guest object costs three cache misses
+D3dRes* res(u32 p) {
+  if (!p) return nullptr;
+  if (D3dRes* r = seen(p); r && r->guest == p) return r;
+  D3dRes* r = (D3dRes*)slot(p); return r && r->guest == p ? seen(p) = r : nullptr;
+}
 
 // ---- vtables
 struct Method { const char* name; u32 nargs; HostFn fn; };
@@ -41,6 +46,7 @@ void post_gone(D3dRes* r);
 void destroy(D3dRes* r) {
   buttons_gone(r); post_gone(r);
   if (g_gpu) g_gpu->release(r);
+  if (seen(r->guest) == r) seen(r->guest) = nullptr;
   for (u32 c : r->children) if (D3dRes* k = res(c)) destroy(k);
   if (!r->parent) for (auto& l : r->levels) guest_free(l.mem);
   guest_free(r->mem); { u32 i = rd<u32>(r->guest + 8); g_slots[i] = nullptr; g_spare.push_back(i); wr<u32>(r->guest + 8, 0); } guest_free(r->guest); delete r;
@@ -107,13 +113,13 @@ void caps(u32 p) {
 void mode(u32 p) { bool hd = config_int("resolution") >= 1080; u32 m[4] = {hd ? 1920u : 1280u, hd ? 1080u : 720u, 60, 22}; memcpy(g_mem + p, m, 16); }
 
 // ---- D3DX constant table
-struct Const { std::string name; u32 set, reg, count, cls, type, rows, cols, elems, def, cookie, name_mem; };
-struct Table { std::vector<Const> c; bool pixel; };
+struct Const { u32 set, reg, count, cls, type, rows, cols, elems, def, cookie, name_mem; bool bones; std::string name; };
+struct Table { std::vector<Const> c; bool pixel; u32 n; };
 Table* table(u32 p) { return (Table*)slot(p); }
 constexpr u32 kCookie = 0x4B4F4F43;        // a constant's handle is a guest block: mark, constant, element, its own address
 Const* find(Table* t, u32 h, u32* elem) {
   *elem = 0; if (!h) return nullptr;
-  if (rd<u32>(h) == kCookie && rd<u32>(h + 12) == h) { *elem = rd<u32>(h + 8); u32 i = rd<u32>(h + 4); return i < t->c.size() ? &t->c[i] : nullptr; }
+  if (rd<u32>(h) == kCookie && rd<u32>(h + 12) == h) { *elem = rd<u32>(h + 8); u32 i = rd<u32>(h + 4); return i < t->n ? &t->c[i] : nullptr; }
   std::string n = guest_str(h); if (size_t b = n.find('['); b != std::string::npos) { *elem = (u32)atoi(n.c_str() + b + 1); n.resize(b); }
   for (auto& c : t->c) if (c.name == n || (c.name[0] == '$' && c.name.substr(1) == n)) return &c;
   return nullptr;
@@ -127,13 +133,27 @@ void put_regs(Table* t, u32 reg, const float* v, u32 n) { put(t->pixel, reg, v, 
 // Bone matrices (3 rows each) of one model lie close together: over two battles the axes were 0.82 to 1.02 long and no bone was
 // more than 490 units from the first. A broken one stretches the model across the screen, so it gets the place of a good
 // neighbour, and the log says what was wrong with it.
+// The common case, four rows at a time and a little stricter: true means every bone is fine.
+bool fine_bones(const float* m, u32 n) {
+  typedef float V __attribute__((vector_size(16))); typedef i32 I __attribute__((vector_size(16)));
+  auto four = [](const float* p) { V v; memcpy(&v, p, 16); return v; }; const float* end = m + 12 * n; float a = m[3], b = m[7], c = m[11]; u32 k = 0;
+  const V ref[3] = {{a, b, c, a}, {b, c, a, b}, {c, a, b, c}}; I good{-1, -1, -1, -1};
+  for (const float* p = m;; p += 16, k = k == 2 ? 0 : k + 1) {
+    if (p + 16 > end) { if (p >= end) break; if (n < 2) return false; k = (u32)(end - 16 - m) / 4 % 3; p = end - 16; }   // the last rows once more
+    V r0 = four(p), r1 = four(p + 4), r2 = four(p + 8), r3 = four(p + 12), t0 = __builtin_shufflevector(r0, r1, 0, 4, 1, 5), t1 = __builtin_shufflevector(r2, r3, 0, 4, 1, 5), t2 = __builtin_shufflevector(r0, r1, 2, 6, 3, 7), t3 = __builtin_shufflevector(r2, r3, 2, 6, 3, 7);
+    V x = __builtin_shufflevector(t0, t1, 0, 1, 4, 5), y = __builtin_shufflevector(t0, t1, 2, 3, 6, 7), z = __builtin_shufflevector(t2, t3, 0, 1, 4, 5), e = __builtin_shufflevector(t2, t3, 2, 3, 6, 7) - ref[k], l = x * x + y * y + z * z;
+    good &= (I)(l <= 16.0f) & (I)(l > 0.0f) & (I)(e * e <= 740000.0f); if (p + 16 == end) break;
+  }
+  return good[0] & good[1] & good[2] & good[3];
+}
 const float* check_bones(const float* m, u32 n, u32 src) {
   auto fine = [&](const float* b, const float* ref) {
     float d = 0; bool any = false;
     for (u32 r = 0; r < 3; ++r) { const float* w = b + 4 * r; float l = w[0] * w[0] + w[1] * w[1] + w[2] * w[2], e = w[3] - ref[r]; if (!(l <= 16.0f)) return false; any |= l > 0 || w[3] != 0; d += e * e; }
     return any && d <= 1500.0f * 1500.0f;
   };
-  const float first[3] = {m[3], m[7], m[11]}; bool ok = true; for (u32 b = 0; b < n && ok; ++b) ok = fine(m + 12 * b, first);
+  const float first[3] = {m[3], m[7], m[11]}; if (fine_bones(m, n)) return m;
+  bool ok = true; for (u32 b = 0; b < n && ok; ++b) ok = fine(m + 12 * b, first);
   if (ok) return m;
   static float fixed[256 * 4]; if (n > 85) return m;
   float mid[3], v[85]; for (u32 r = 0; r < 3; ++r) { u32 k = 0; for (u32 b = 0; b < n; ++b) if (float t = m[12 * b + 4 * r + 3]; t - t == 0) v[k++] = t; if (!k) return m; std::nth_element(v, v + k / 2, v + k); mid[r] = v[k / 2]; }
@@ -148,7 +168,7 @@ const float* check_bones(const float* m, u32 n, u32 src) {
 }
 u32 set_vectors(Args a, u32 comps, u32 n) {
   LOCK; Table* t = table(a(0)); u32 e; Const* c = find(t, a(2), &e); if (!c) return INVALID; if (c->set != 2) return OK;
-  u32 src = a(3); if (comps == 4) { if (e < c->count) { n = std::min(n, c->count - e); const void* v = g_mem + src; if (!t->pixel && n >= 6 && n % 3 == 0 && c->name == "mL2W") v = check_bones((const float*)v, n / 3, src); put(t->pixel, c->reg + e, v, n); } return OK; }
+  u32 src = a(3); if (comps == 4) { if (e < c->count) { n = std::min(n, c->count - e); const void* v = g_mem + src; if (c->bones && n >= 6 && n % 3 == 0) v = check_bones((const float*)v, n / 3, src); put(t->pixel, c->reg + e, v, n); } return OK; }
   for (u32 i = e, k = 0; i < c->count && k < n; ++i) { float v[4] = {}; u32 take = std::min(comps == 1 ? std::max(1u, c->cols) : 4u, comps == 1 ? n - k : 4u); for (u32 j = 0; j < take; ++j) v[j] = rd<float>(src + 4 * (comps == 1 ? k + j : 4 * k + j)); put_regs(t, c->reg + i, v, 1); k += comps == 1 ? take : 1; }
   return OK;
 }
@@ -178,8 +198,8 @@ u32 table_new(u32 code) {
       u32 b = p + 8, n = rd<u32>(b + 12), info = b + rd<u32>(b + 16);
       for (u32 i = 0; i < n; ++i, info += 20) {
         u32 ty = b + rd<u32>(info + 12), d = rd<u32>(info + 16);
-        Const c{guest_str(b + rd<u32>(info)), rd<u16>(info + 4), rd<u16>(info + 6), rd<u16>(info + 8), rd<u16>(ty), rd<u16>(ty + 2), rd<u16>(ty + 4), rd<u16>(ty + 6), rd<u16>(ty + 8), d ? b + d : 0, 0, 0};
-        c.name_mem = guest_alloc((u32)c.name.size() + 1); memcpy(g_mem + c.name_mem, c.name.c_str(), c.name.size() + 1); t->c.push_back(c);
+        Const c{rd<u16>(info + 4), rd<u16>(info + 6), rd<u16>(info + 8), rd<u16>(ty), rd<u16>(ty + 2), rd<u16>(ty + 4), rd<u16>(ty + 6), rd<u16>(ty + 8), d ? b + d : 0, 0, 0, false, guest_str(b + rd<u32>(info))};
+        c.name_mem = guest_alloc((u32)c.name.size() + 1); memcpy(g_mem + c.name_mem, c.name.c_str(), c.name.size() + 1); c.bones = !t->pixel && c.name == "mL2W"; t->c.push_back(c); t->n = (u32)t->c.size();
       }
     }
     p += 4 + len;
@@ -267,7 +287,7 @@ void keep_state(D3dState& k, bool back) {
 }
 #include "post.h"
 void post_gone(D3dRes* r) { g_post.gone(r); }
-void draw(const D3dDraw& d) { ++g_draws; if (d.count && !g_post.draw(d)) g_haze.draw(d); }
+void draw(const D3dDraw& d) { ++g_draws; g_vertices += d.vertices; if (d.count && !g_post.light(d) && !g_post.draw(d)) g_haze.draw(d); }
 void defaults(u32 w, u32 h) {
   static u32 rev = 1; memset(&S, 0, sizeof S); S.delta.all = true; S.vs_rev = S.ps_rev = S.rs_rev = rev += 0x1000000; auto one = [](float f) { u32 u; memcpy(&u, &f, 4); return u; };
   static const u32 v[][2] = {{7, 1}, {8, 3}, {9, 2}, {14, 1}, {15, 0}, {16, 1}, {19, 2}, {20, 1}, {22, 3}, {23, 4}, {25, 8}, {53, 1}, {54, 1}, {55, 1}, {56, 8}, {58, ~0u}, {59, ~0u}, {60, ~0u}, {136, 1}, {137, 1}, {161, 1}, {162, ~0u}, {168, 15}, {171, 1}, {186, 1}, {187, 1}, {188, 1}, {189, 8}, {190, 15}, {191, 15}, {192, 15}, {193, ~0u}, {207, 2}, {208, 1}, {209, 1}};
@@ -342,7 +362,7 @@ void shader_seen(const std::vector<u32>& code) {
 u32 new_shader(Args a, D3dRes::Type t) {
   LOCK; u32 p = a(1), n = 1; while (rd<u32>(p + 4 * n) != 0xFFFF) { u32 k = rd<u32>(p + 4 * n); n += (k & 0xFFFF) == 0xFFFE ? 1 + ((k >> 16) & 0x7FFF) : 1 + ((k >> 24) & 15); }
   D3dRes* r = make(t, vt_sh); r->code.resize(n + 1); memcpy(r->code.data(), g_mem + p, 4 * (n + 1)); wr<u32>(a(2), r->guest);
-  shader_seen(r->code); return OK;
+  r->whole = t == D3dRes::PixelShader && shader_hash(r->code) == 0x071F294E8361A50Bull; shader_seen(r->code); return OK;
 }
 u32 new_buffer(Args a, D3dRes::Type t) {
   LOCK; D3dRes* r = make(t, t == D3dRes::VertexBuffer ? vt_vb : vt_ib); r->size = r->dirty_hi = a(1); r->usage = a(2); r->format = t == D3dRes::VertexBuffer ? 100 : a(3); r->pool = a(4); r->mem = guest_alloc(a(1));
@@ -351,6 +371,8 @@ u32 new_buffer(Args a, D3dRes::Type t) {
 }
 u32 new_texture(u32 w, u32 h, u32 levels, u32 usage, u32 fmt, u32 pool, u32 out, u32 faces) {
   LOCK; bool bc; if (!d3d_block_bytes(fmt, &bc)) { host_log("d3d9: texture format %08x refused", fmt); return INVALID; }
+  // the glow of the light passes: small targets, blurred four times and added to the scene; with 10 bits a colour it has no steps
+  if (g_back && usage & 1 && fmt == 21 && faces == 1) for (u32 k : {4u, 8u}) for (u32 rim : {0u, 2u}) if ((k == 8 || rim) && w == g_back->w / k + rim && h == g_back->h / k + rim) fmt = 31;
   D3dRes* r = make(faces == 6 ? D3dRes::CubeTexture : D3dRes::Texture, faces == 6 ? vt_cube : vt_tex); r->w = w; r->h = h; r->usage = usage; r->format = fmt; r->pool = pool;
   u32 n = 1; while ((w >> n) || (h >> n)) ++n; r->mips = levels ? std::min(levels, n) : n;
   for (u32 f = 0; f < faces; ++f) for (u32 i = 0; i < r->mips; ++i) level(r, std::max(1u, w >> i), std::max(1u, h >> i), false);
@@ -361,6 +383,7 @@ void get4(const float (*src)[4], Args a) { memcpy(g_mem + a(2), src[a(1)], 16 * 
 void rect4(u32 p, u32* o) { memcpy(o, g_mem + p, 16); }
 
 // One line every 300 frames: speed, CPU work of the game thread (without waiting) and time spent handing over the picture.
+u64 g_pace_seen = 0;
 void present() {
   static u64 last = 0, idle = 0, sum = 0, worst = 0, shown = 0, t0 = 0; u64 a = plat_ticks(), spent = a - last, waited = t_idle - idle, work = last && spent > waited ? spent - waited : 0;
   static u64 from = 0, busy = 0; static u32 count = 0; static float show[3]; bool fresh = false;       // the line on the screen: averages over half a second
@@ -368,12 +391,12 @@ void present() {
   if (u64 span = a - from; count && span * 2 >= plat_tick_rate()) { float t = (float)((double)span * 1000 / (double)plat_tick_rate() / count); show[0] = 1000 / t; show[1] = t; show[2] = (float)((double)busy * 1000 / (double)plat_tick_rate() / count); from = a; busy = count = 0; fresh = true; }
   g_haze.frame(); static u64 drawn = 0; if (launcher_loading()) { if (g_draws != drawn) launcher_done(); else launcher_frame(); } drawn = g_draws;
   if (!launcher_loading()) overlay_draw(g_gpu, g_back, show[0], show[1], show[2], fresh, [](u32 w, u32 h) { D3dRes* r = new_surface(w, h, 21, 0, 0); r->levels[0].mem = guest_alloc(r->levels[0].bytes); return r; });
-  cheats_frame(); overhaul_frame(); buttons_frame(); g_gpu->present(); reap(); plat_frame(); u64 b = plat_ticks();
+  { u64 p = g_paced - g_pace_seen; g_pace_seen = g_paced; detail_load((u32)g_vertices, last && spent > p ? (float)((double)(spent - p) * 1000 / (double)plat_tick_rate()) : 0); } g_vertices_all += g_vertices; g_vertices = 0; cheats_frame(); overhaul_frame(); buttons_frame(); g_gpu->present(); reap(); plat_frame(); u64 b = plat_ticks();
   if (last) { sum += work; worst = std::max(worst, work); shown += b - a; } else t0 = a;
   last = b; idle = t_idle;
   ++g_presents; if (++g_frames % 300) return;
-  double ms = 1000.0 / (double)plat_tick_rate(); host_log("frame %llu: %.1f fps, game thread %.2f ms (worst %.2f), present %.2f ms, %llu draws per frame", (unsigned long long)g_frames, 300e3 / ((double)(b - t0) * ms), (double)sum * ms / 300, (double)worst * ms, (double)shown * ms / 300, (unsigned long long)g_draws / 300);
-  call_report(300); g_draws = drawn = sum = worst = shown = 0; t0 = b;
+  double ms = 1000.0 / (double)plat_tick_rate(); host_log("frame %llu: %.1f fps, game thread %.2f ms (worst %.2f), present %.2f ms, %llu draws and %lluk vertices per frame", (unsigned long long)g_frames, 300e3 / ((double)(b - t0) * ms), (double)sum * ms / 300, (double)worst * ms, (double)shown * ms / 300, (unsigned long long)g_draws / 300, (unsigned long long)g_vertices_all / 300000);
+  call_report(300); g_vertices_all = g_draws = drawn = sum = worst = shown = 0; t0 = b;
 }
 
 std::vector<Method> device_methods() {

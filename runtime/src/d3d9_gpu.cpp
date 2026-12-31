@@ -148,6 +148,12 @@ struct D9 : NullGpu {
         BITMAPFILEHEADER f{0x4D42, 54 + tr[2] * tr[3] * 4, 0, 0, 54}; BITMAPINFOHEADER b{40, (LONG)tr[2], -(LONG)tr[3], 1, 32, BI_RGB, 0, 0, 0, 0, 0}; if (FILE* o = fopen((plat_write_root() + n).c_str(), "wb")) { fwrite(&f, 14, 1, o); fwrite(&b, 40, 1, o); fwrite(px.data(), 4, px.size(), o); fclose(o); } }
     }
     drop(m); drop(a); fprintf(trace, "\n");
+    if (s.rt[0] && s.rt[0]->w < 400 && x.vertices < 7) {   // the small pictures of the light passes: all that decides how they come out
+      fprintf(trace, "        view %u,%u %ux%u scissor %u:%u,%u,%u,%u write %x samp", s.viewport[0], s.viewport[1], s.viewport[2], s.viewport[3], s.rs[174], s.scissor[0], s.scissor[1], s.scissor[2], s.scissor[3], s.rs[168]); for (u32 i = 1; i < 8; ++i) fprintf(trace, " %x", s.samp[0][i]); fprintf(trace, "\n");
+      for (u32 r = 0; r < 32; ++r) if (s.psf[r][0] || s.psf[r][1] || s.psf[r][3]) fprintf(trace, "        ps c%u %g %g %g %g\n", r, s.psf[r][0], s.psf[r][1], s.psf[r][2], s.psf[r][3]);
+      for (u32 r = 0; r < 8; ++r) fprintf(trace, "        vs c%u %g %g %g %g\n", r, s.vsf[r][0], s.vsf[r][1], s.vsf[r][2], s.vsf[r][3]);
+      if (D3dRes* v = s.stream[0].vb) for (u32 i = 0; i < 4; ++i) { const float* f = (const float*)(g_mem + v->mem + s.stream[0].offset + ((x.indexed ? x.base + (i32)x.min_index : (i32)x.start) + (i32)i) * s.stream[0].stride); fprintf(trace, "        v"); for (u32 k = 0; k < s.stream[0].stride / 4; ++k) fprintf(trace, " %g", f[k]); fprintf(trace, "\n"); }
+    }
     if (!s.vs && s.stream[0].stride == 28 && s.stream[0].vb && x.num_vertices == 4) { fprintf(trace, "        view %u,%u %ux%u quad", s.viewport[0], s.viewport[1], s.viewport[2], s.viewport[3]); D3dRes* v = s.stream[0].vb; for (u32 i = 0; i < 4; ++i) { const float* f = (const float*)(g_mem + v->mem + s.stream[0].offset + (x.base + x.min_index + i) * 28); fprintf(trace, " (%g %g %g | %g %g)", f[0], f[1], f[2], f[5], f[6]); } fprintf(trace, "\n"); }
     if (s.vs && s.stream[0].stride == 44 && x.vertices > 500) for (u32 r = 4; r < 40; ++r) fprintf(trace, "        c%u %g %g %g %g\n", r, s.vsf[r][0], s.vsf[r][1], s.vsf[r][2], s.vsf[r][3]);
   }
@@ -168,7 +174,7 @@ struct D9 : NullGpu {
     if (s.vs && !s.vs->gpu) check(d->CreateVertexShader((const DWORD*)s.vs->code.data(), (IDirect3DVertexShader9**)&s.vs->gpu), "CreateVertexShader");
     if (s.ps && !s.ps->gpu) { check(d->CreatePixelShader((const DWORD*)s.ps->code.data(), (IDirect3DPixelShader9**)&s.ps->gpu), "CreatePixelShader"); loops[s.ps->gpu] = loop_counts(s.ps->code); }
     if (s.decl && !s.decl->gpu) check(d->CreateVertexDeclaration((const D3DVERTEXELEMENT9*)s.decl->code.data(), (IDirect3DVertexDeclaration9**)&s.decl->gpu), "CreateVertexDeclaration");
-    targets(s); d->SetVertexShader(s.vs ? (IDirect3DVertexShader9*)s.vs->gpu : nullptr); d->SetPixelShader(s.ps ? (IDirect3DPixelShader9*)s.ps->gpu : nullptr);
+    ms_whole(s); targets(s); d->SetVertexShader(s.vs ? (IDirect3DVertexShader9*)s.vs->gpu : nullptr); d->SetPixelShader(s.ps ? (IDirect3DPixelShader9*)s.ps->gpu : nullptr);
     if (in_viewport(s)) { D3DMATRIX m{}; m._11 = 2.0f / (float)s.viewport[2]; m._22 = -2.0f / (float)s.viewport[3]; m._33 = m._42 = m._44 = 1; m._41 = -1; d->SetTransform(D3DTS_WORLD, &m); }
     if (!s.vs && s.decl && !in_viewport(s) && s.rt[0] && Scale::x(s.rt[0]) < 1) {   // pretransformed positions do not follow a smaller target: the same picture as ordinary positions with a matrix
       const float vw = (float)s.viewport[2], vh = (float)s.viewport[3]; D3DMATRIX m{}; m._11 = 2 / vw; m._22 = -2 / vh; m._33 = m._44 = 1; m._41 = -1 - 2 * (float)s.viewport[0] / vw; m._42 = 1 + 2 * (float)s.viewport[1] / vh; d->SetTransform(D3DTS_WORLD, &m);

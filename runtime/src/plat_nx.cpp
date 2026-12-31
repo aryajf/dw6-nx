@@ -62,6 +62,7 @@ void plat_yield(bool main) {
   static u64 last = 0; static u32 n = 0; if (!main) { svcSleepThread(-1); return; }
   u64 t = armGetSystemTick(); n = t - last < 96 ? n + 1 : 0; svcSleepThread(n < 8 ? -1 : 30000); last = armGetSystemTick();   // 96 ticks: 5 us since the last poll
 }
+bool plat_nap() { svcSleepThread(100000); return true; }
 void plat_sleep_ms(u32 ms) { ms ? svcSleepThread((s64)ms * 1000000) : svcSleepThread(-1); }
 u64 plat_ticks() { return armGetSystemTick(); }
 u64 plat_tick_rate() { return armGetSystemTickFreq(); }

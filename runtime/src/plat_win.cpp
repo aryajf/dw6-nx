@@ -14,6 +14,7 @@ bool plat_thread(void (*fn)(void*), void* arg) {
 // DW6_SPEED=<n>: the game's clock runs n times faster, to get through menus and loading screens sooner in tests.
 bool plat_render_thread(void (*fn)(void*), void* arg) { return plat_thread(fn, arg); }
 static u32 speed() { static u32 s = getenv("DW6_SPEED") ? (u32)std::max(1, atoi(getenv("DW6_SPEED"))) : 1; return s; }
+bool plat_nap() { return false; }
 void plat_yield(bool) { SwitchToThread(); }
 void plat_sleep_ms(u32 ms) { ms ? Sleep(std::max(1u, ms / speed())) : (void)SwitchToThread(); }
 u64 plat_ticks() { static const u64 t0 = [] { LARGE_INTEGER v; QueryPerformanceCounter(&v); return (u64)v.QuadPart; }(); LARGE_INTEGER v; QueryPerformanceCounter(&v); return t0 + ((u64)v.QuadPart - t0) * speed(); }
