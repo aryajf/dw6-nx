@@ -47,12 +47,21 @@ Teruji di PC, **belum dikonfirmasi di konsol**:
 - Challenges bisa dinyalakan (mythic dan kuda raja terpasang); menyelesaikan satu tantangan sampai hadiahnya keluar belum diuji.
 - Menu dalam empat bahasa (`lang.cpp`). Teks game sendiri tetap Inggris.
 
+## Setelah run16
+
+Perbaikan di bawah lulus uji di PC; hasilnya di konsol menunggu log run berikutnya.
+
+- DYNAMIC LIGHTING berbintik kotak dan bergumpal di Switch. Bintiknya selebar tepat 4 piksel adegan, dan di dalamnya warna berubah menurut garis lurus: blok kompresi warna GPU yang salah dibaca. Terjadi pada tekstur satu sampel yang digambar GPU lalu dibaca shader: gambar gabungan (sejak `ms_whole`) dan gambar-gambar kecil cahayanya (di sana satu blok menjadi gumpalan besar). `make()` di `deko_gpu.cpp` sekarang hanya memberi `HwCompression` ke gambar multisample, gambar kedalaman, dan permukaan yang tidak dibaca shader. Catatan lama bahwa gumpalan itu kompresi video tidak benar.
+- Framedrop Zhao Yun di Chang Ban terjadi di setelan normal (1000-1280 draw, 17,5 ms thread game ditambah 2,5 ms menunggu thread animasi), sedangkan `detail_load` hanya bekerja kalau Draw Distance atau Soldier Detail dinaikkan. Sekarang `g_room` boleh turun sampai -1: jarak objek, pohon, dan model prajurit mengecil sampai mendekati GRAPHIC DETAIL LOW milik game selama thread game di atas 15,6 ms, dan kembali di bawah 14,4 ms. Di PC, Chang Ban: draw sampai 32% lebih sedikit.
+- Kode NEON: `v4()` lewat `memcpy` dipecah GCC menjadi register integer dan stack. `row()` / `mat_mul` di `native.h` memakai instruksi vektor langsung; `Track` memakai ulang pembagian antar kanal; prefetch di `408ba0` dan `583e10`.
+- Uji di PC: `DW6_FRAMES=1` melepas batas 60 fps dan skrip pad menghitung frame, jadi pertempuran dimulai dalam sekitar 15 detik dan jeda PC tidak menggeser tombol.
+
 ## Setelah run14 dan run15
 
 Teruji di PC, **belum dikonfirmasi di konsol**:
 
 - DYNAMIC LIGHTING kasar di Switch: cahayanya gambar 160x90 yang diperbesar delapan kali secara bilinear, 8 bit per warna, di atas adegan yang diperkecil ke 70-90% karena GPU penuh. Sekarang target cahayanya 10 bit dan shader penggabungnya diganti `GlowPS` (B-spline bikubik dan dither, `runtime/shaders/post.hlsl`, `light()` di `post.h`). Shader yang menulis seluruh layar tidak lagi memakai gambar multisample (`ms_whole` di `gpu.h`), dan FXAA memakai versi konsol yang pendek.
-- Bercak warna di rekaman berasal dari kompresi video Switch, bukan dari game.
+- Bercak warna di rekaman: kesalahan render, lihat run16.
 - Soldier Detail Highest dan markas musuh (Cao Pi di Xia Pi): dibatasi jumlah vertex di GPU. `detail_load` di `detail.cpp` mengatur jarak model halus menurut anggaran vertex, waktu GPU, dan waktu thread game. Uji di PC: `DW6_GPU_NS=<ns per vertex>`, `DW6_CPU_MS=<tambahan ms>`.
 - Chang Ban dan Hu Lao Gate dibatasi CPU (run15: thread game 15-17,8 ms, 13% di antaranya menunggu pekerja animasi). Ditulis tangan di `native.h`: kurva animasi (`666270`, `667c20`), matriks tulang (`667190`, `6674b0`, `667820`), `410ed0`. Pencarian objek Direct3D, pemeriksaan tulang, dan pemberitahuan ke thread render dibuat lebih murah; `HINT` di `emit.py` mengambil objek berikutnya lebih awal.
 - Cheat buka semua perwira tidak berpengaruh: mod memindahkan data perwira ke tabelnya sendiri, dan cheat menulis ke salinannya di save. Sekarang alamatnya diambil dari kode game (`4039DD`), dan cerita Musou Mode ikut dibuka. Cheat kuda dan senjata terbaik ada di `hook_42bed0` dan `hook_42bb50`; ujinya `DW6_REWARD=<frame>`.

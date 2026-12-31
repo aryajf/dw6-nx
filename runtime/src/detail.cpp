@@ -10,23 +10,25 @@
 namespace {
 u32 g_own = 0;                              // values the game's code reads instead of its constants: +0 pen300, +8 pen500, +10 near, +18 far (double), +20 pen600, +24 pen800, +28 cull (float)
 float g_fog[3]; bool g_split = false;
-float g_room = 1, g_room_gpu = 1, g_room_cpu = 1; u32 g_scene = 0, g_level = 0;   // room: how much of the added detail the GPU has time for, 0 to 1 (detail_load); scene, level: of the last battle
-const float kProps[] = {4000, 12000, 30000}, kTrees[] = {6000, 9000, 12000};
-float between(float a, float b) { return a + (b - a) * g_room; }
+float g_room = 1, g_room_gpu = 1, g_room_cpu = 1; u32 g_scene = 0, g_level = 0;   // room: how much of the added detail there is time for, 0 to 1 (detail_load); below 0: the game's own distances shrink too, at -1 to about those of its GRAPHIC DETAIL LOW; scene, level: of the last battle
+const float kProps[] = {4000, 12000, 30000}, kTrees[] = {6000, 9000, 12000};   // per level
+float between(float a, float b) { return a + (b - a) * std::max(g_room, 0.0f); }
+float less(float part) { return 1 + part * std::min(g_room, 0.0f); }   // 1, or down to 1 - part
 void live() {                               // can change at any time
   const int s = g_split ? 0 : std::clamp(config_int("soldier_detail"), 0, 2); const float far[] = {1000, 2000, 6000}, cull[] = {10000, 15000, 20000};
-  const double lod = s ? between(450, far[s]) : 1000;
-  wr<double>(g_own, s ? 0 : 300); wr<double>(g_own + 8, s ? 0 : 500); wr<double>(g_own + 0x10, lod); wr<double>(g_own + 0x18, 2 * lod); wr<float>(g_own + 0x20, s ? 0.0f : 600.0f); wr<float>(g_own + 0x24, s ? 0.0f : 800.0f); wr<float>(g_own + 0x28, between(10000, cull[s]));
+  const double lod = (s ? between(450, far[s]) : 1000) * less(0.35f);
+  wr<double>(g_own, s ? 0 : 300); wr<double>(g_own + 8, s ? 0 : 500); wr<double>(g_own + 0x10, lod); wr<double>(g_own + 0x18, 2 * lod); wr<float>(g_own + 0x20, s ? 0.0f : 600.0f); wr<float>(g_own + 0x24, s ? 0.0f : 800.0f); wr<float>(g_own + 0x28, between(10000, cull[s]) * less(0.35f));
   wr<u8>(0x508776, s ? 0xEB : 0x76);        // more than 20 soldiers in view: all of them with the coarse model
   const float fog[] = {1, 1.5f, 2, 3}; for (u32 i = 0; i < 3; ++i) wr<float>(0x7174BC + 4 * i, g_fog[i] * fog[std::clamp(config_int("fog_reach"), 0, 3)]);   // read when a battle starts
   const u32 size[] = {1024, 1536, 2048}, n = size[std::clamp(config_int("shadow_size"), 0, 2)]; for (u32 at : {0x40F009u, 0x40F00Eu, 0x40F03Au, 0x40F03Fu}) wr<u32>(at, n);   // likewise
 }
-const float kBands[2][7] = {{6000, 10000, 20000, 20000, 30000, 40000, 60000}, {8000, 12000, 25000, 25000, 40000, 60000, 90000}}; float g_bands[7];   // how far objects of each size reach; g_bands: in the stage itself
+const float kBands[2][7] = {{6000, 10000, 20000, 20000, 30000, 40000, 60000}, {8000, 12000, 25000, 25000, 40000, 60000, 90000}}; float g_bands[7], g_near[2], g_trees;   // how far objects of each size reach; g_*: in the stage itself
 void props() {                              // stage objects: how far they reach, from where on they are drawn coarser, and how far trees reach
-  for (u32 b = 0; b < 7 && g_level; ++b) wr<float>(g_scene + 0x2B520 + 4 * b, between(g_bands[b], kBands[g_level - 1][b]));
-  if (g_level) { const float end = between(40000, kBands[g_level - 1][6]); wr<float>(g_scene + 0x2B53C, end); wr<float>(g_scene + 0x2B540, 1 / end); }
-  const float near = between(kProps[0], kProps[g_level]), trees = between(kTrees[0], kTrees[g_level]);
-  wr<float>(g_scene + 0x2B508, near); wr<float>(g_scene + 0x2B50C, 2 * near); wr<float>(g_scene + 0x2B518, trees); wr<float>(g_scene + 0x2B51C, 1 / trees);
+  const float *far = g_level ? kBands[g_level - 1] : g_bands, part = less(0.4f);
+  for (u32 b = 0; b < 7; ++b) wr<float>(g_scene + 0x2B520 + 4 * b, between(g_bands[b], far[b]) * part);
+  if (g_level) { const float end = between(40000, far[6]); wr<float>(g_scene + 0x2B53C, end); wr<float>(g_scene + 0x2B540, 1 / end); }
+  const float near = between(g_near[0], g_level ? kProps[g_level] : g_near[0]) * less(0.25f), trees = between(g_trees, g_level ? kTrees[g_level] : g_trees) * less(0.33f);
+  wr<float>(g_scene + 0x2B508, near); wr<float>(g_scene + 0x2B50C, g_level ? 2 * near : g_near[1] * less(0.25f)); wr<float>(g_scene + 0x2B518, trees); wr<float>(g_scene + 0x2B51C, 1 / trees);
 }
 bool g_steady = false; float g_extent[2] = {};
 }  // namespace
@@ -49,15 +51,15 @@ void detail_load(u32 vertices, float cpu_ms) {
   static const float extra = getenv("DW6_CPU_MS") ? strtof(getenv("DW6_CPU_MS"), nullptr) : 0; static float cpu = 0; cpu += (std::min(cpu_ms + extra, 40.0f) - cpu) * 0.08f;
   static float budget = 330e3f, set = 1; static u32 n = 0; const float gpu = ns > 0 ? 4 + (float)vertices * ns * 1e-6f : g_gpu_ms.load(std::memory_order_relaxed), v = (float)vertices; const u32 pct = g_scene_pct.load(std::memory_order_relaxed);
   if (!g_own || gpu <= 0) return;           // the PC has time to spare
-  if (config_int("soldier_detail") <= 0 && !g_level) { if (set == 1) return; g_room = g_room_gpu = g_room_cpu = 1; }
-  else {
+  const float top = config_int("soldier_detail") > 0 || g_level ? 1.0f : 0.0f;   // nothing added: only the way down is left
+  {
     if ((gpu > 14.2f || (pct < 100 && gpu > 12.8f)) && v > budget * 0.7f) budget = std::max(budget * 0.99f, 160e3f); else if (gpu < 12.5f && pct >= 100 && g_room < 1) budget = std::min(budget * 1.004f, 900e3f);
     const float over = v / budget; g_room_gpu = std::clamp(over > 1 ? g_room_gpu - std::min(0.06f, (over - 1) * 0.15f) : over < 0.88f ? g_room_gpu + 0.008f : g_room_gpu, 0.0f, 1.0f);
-    g_room_cpu = std::clamp(cpu > 15.6f ? g_room_cpu - std::min(0.02f, (cpu - 15.6f) * 0.01f) : cpu < 14.4f ? g_room_cpu + 0.003f : g_room_cpu, 0.0f, 1.0f); g_room = std::min(g_room_gpu, g_room_cpu);
+    g_room_cpu = std::clamp(cpu > 15.6f ? g_room_cpu - std::min(0.02f, (cpu - 15.6f) * 0.015f) : cpu < 14.4f ? g_room_cpu + 0.003f : g_room_cpu, -1.0f, top); g_room = std::min(g_room_gpu, g_room_cpu);
   }
   if (++n % 1800 == 0) host_log("detail: room %.2f, %.0fk of %.0fk vertices, GPU %.1f ms, CPU %.1f ms", (double)g_room, (double)v / 1000, (double)budget / 1000, (double)gpu, (double)cpu);
-  if (fabsf(g_room - set) < 0.02f && (g_room == set || (g_room > 0 && g_room < 1))) return;
-  set = g_room; live(); if (g_level && rd<u32>(0x75C468) == g_scene) props();
+  if (fabsf(g_room - set) < 0.02f && (g_room == set || (g_room > -1 && g_room < top))) return;
+  set = g_room; live(); if (g_scene && rd<u32>(0x75C468) == g_scene) props();
 }
 
 // ---- view distance. A stage writes its distances into the scene once, then places its objects in a tree (this call), then makes its lists.
@@ -67,13 +69,15 @@ void hook_487a70(Cpu* c, GuestFn original) {
   if (level && (rd<float>(scene + 0x2B53C) != 40000.0f || rd<float>(scene + 0x2B508) != 4000.0f)) { host_log("detail: this stage has distances of its own"); level = 0; }
   const u32 room = level ? 0x20000 : 0x10000, cells[] = {30, 45, 62}; for (u32 at : {0x492A50u, 0x492A80u, 0x492A61u, 0x492A91u}) wr<u32>(at, room);   // matrices of the objects in view
   wr<u32>(0x48FB37, cells[level]); wr<u8>(0x4AEB90, (u8)(level == 2 ? -21 : level ? -13 : -6));   // reach of the ground's own textures, in squares of 250 units; where they fade
+  for (u32 b = 0; b < 7; ++b) g_bands[b] = rd<float>(scene + 0x2B520 + 4 * b);
+  g_near[0] = rd<float>(scene + 0x2B508); g_near[1] = rd<float>(scene + 0x2B50C); g_trees = rd<float>(scene + 0x2B518);
   if (level) {
-    const float end = kBands[level - 1][6]; for (u32 b = 0; b < 7; ++b) g_bands[b] = std::min(rd<float>(scene + 0x2B520 + 4 * b), kBands[level - 1][b]), f(0x2B520 + 4 * b, kBands[level - 1][b]);   // the tree is made for the full distance
+    const float end = kBands[level - 1][6]; for (u32 b = 0; b < 7; ++b) g_bands[b] = std::min(g_bands[b], kBands[level - 1][b]), f(0x2B520 + 4 * b, kBands[level - 1][b]);   // the tree is made for the full distance
     f(0x2B53C, end); f(0x2B540, 1 / end); auto grow = [&](u32 o, u32 was, u32 now) { if (rd<u32>(scene + o) == was) wr<u32>(scene + o, now); };
     grow(0x2B550, 0x80, 0x100); if (level == 2) { grow(0x2B54C, 0x280, 0x3C0); grow(0x2B548, 0x800, 0xC00); }
     wr<float>(sp + 4, end);
   }
-  host_log("detail: view distance %d, soldiers %d, fog %d, shadow map %u%s", level, g_split ? 0 : config_int("soldier_detail"), config_int("fog_reach"), rd<u32>(0x40F009), g_split ? ", two players" : ""); wr<u32>(g_own + 0x2C, (u32)level); g_scene = scene; g_level = (u32)level; if (level) { const float r = g_room; g_room = 1; props(); g_room = r; } original(c); if (level) props();
+  host_log("detail: view distance %d, soldiers %d, fog %d, shadow map %u%s", level, g_split ? 0 : config_int("soldier_detail"), config_int("fog_reach"), rd<u32>(0x40F009), g_split ? ", two players" : ""); wr<u32>(g_own + 0x2C, (u32)level); g_scene = scene; g_level = (u32)level; if (level) { const float r = g_room; g_room = 1; props(); g_room = r; } original(c); if (g_near[0] > 1 && g_trees > 1) props(); else g_scene = 0;
 }
 // Which squares of the map the camera sees. Far away the game's own drawing of that shape loses rows, so all of them count; the exact tests follow for each object.
 void hook_489500(Cpu* c, GuestFn original) { if (g_own && rd<u32>(g_own + 0x2C) && !g_split) memset(g_mem + (u32)(c->edx + 0x1574 + 0x80 * c->esi), 0xFF, 128); original(c); }

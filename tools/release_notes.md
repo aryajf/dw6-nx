@@ -24,7 +24,8 @@ Rilis pertama Dynasty Warriors 6 untuk Nintendo Switch (homebrew, Atmosphere).
 - Musik menu utama tidak mulai.
 - Framedrop: animasi tulang, panggilan Direct3D, dan antrean ke GPU dibuat lebih ringan (Hu Lao Gate, Chang Ban, Xia Pi).
 - Draw Distance dan Soldier Detail tinggi: jarak model halus sekarang menyesuaikan diri dengan beban GPU dan CPU.
-- DYNAMIC LIGHTING: cahaya di Switch tidak lagi kotak-kotak dan lebih murah untuk GPU.
+- DYNAMIC LIGHTING: perbaikan untuk bintik kotak dan gumpalan cahaya di Switch.
+- Saat pertempuran terlalu ramai, objek dan prajurit yang jauh disederhanakan sementara, juga di setelan normal; animasi tulang lebih ringan.
 - Cheat buka semua perwira sekarang benar-benar membuka semuanya, di Free Mode dan Musou Mode.
 - Suara pilihan menu yang hilang.
 - Force close saat memilih warhorse di Camp dan Preparation.

@@ -194,7 +194,10 @@ struct Deko : Gpu {
     DkImageFormat fm = format(r->format); if (fm == DkImageFormat_None) { if (!skipped[r->format]++) host_log("deko: no format for %08x", r->format); return nullptr; }
     Tex* t = new Tex; t->fmt = fm; t->depth = r->usage & 2 || r->format == 75 || r->format == 77 || r->format == 80; t->target = t->depth || (r->usage & 1);
     DkImageLayoutMaker m; dkImageLayoutMakerDefaults(&m, dev); m.type = r->type == D3dRes::CubeTexture ? DkImageType_Cubemap : samples ? DkImageType_2DMS : DkImageType_2D; if (samples) m.msMode = samples == 2 ? DkMsMode_2x : DkMsMode_4x; m.format = fm; const u32 rw = r->gw ? r->gw : r->w, rh = r->gh ? r->gh : r->h; m.dimensions[0] = rw; m.dimensions[1] = rh; m.mipLevels = r->mips;
-    m.flags = (t->target ? DkImageFlags_UsageRender | DkImageFlags_HwCompression : 0) | DkImageFlags_Usage2DEngine; bool bc = false; d3d_block_bytes(r->format, &bc); tile_size(&m, bc ? (rh + 3) / 4 : samples == 4 ? 2 * rh : rh); DkImageLayout l; dkImageLayoutInitialize(&l, &m);
+    m.flags = (t->target ? DkImageFlags_UsageRender : 0) | DkImageFlags_Usage2DEngine;
+    // Colour compression only where no shader reads the image: textures drawn into with one sample came back with broken 4x2 blocks (run16), small ones as smears in the glow.
+    if (t->target && (t->depth || samples || r->type == D3dRes::Surface)) m.flags |= DkImageFlags_HwCompression;
+    bool bc = false; d3d_block_bytes(r->format, &bc); tile_size(&m, bc ? (rh + 3) / 4 : samples == 4 ? 2 * rh : rh); DkImageLayout l; dkImageLayoutInitialize(&l, &m);
     Pool& pool = t->target ? rts : img; t->slot = pool.take((u32)dkImageLayoutGetSize(&l), dkImageLayoutGetAlignment(&l)); if (t->slot.b < 0 || ids.empty()) { delete t; return nullptr; }
     dkImageInitialize(&t->image, &l, pool.mem(t->slot), t->slot.off); t->id = ids.back(); ids.pop_back();
     DkImageView v; dkImageViewDefaults(&v, &t->image); swizzle(r->format, &v); DkImageDescriptor d; dkImageDescriptorInitialize(&d, &v, false, false);

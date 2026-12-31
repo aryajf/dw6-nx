@@ -8,8 +8,18 @@
 #include <arm_neon.h>
 #endif
 typedef float V4 __attribute__((vector_size(16)));
+// On the console with the vector instructions themselves: GCC took copies made with memcpy apart and moved them through integer registers and the stack.
+#ifdef __aarch64__
+static inline V4 v4(u32 a) { return (V4)vld1q_f32((const float*)(MEM + a)); }
+static inline void v4(u32 a, V4 v) { vst1q_f32((float*)(MEM + a), (float32x4_t)v); }
+static inline V4 row(V4 x, V4 a, V4 b, V4 c_, V4 d) {   // x as a row vector times the matrix with the rows a, b, c, d
+  float32x4_t q = (float32x4_t)x, t = vmulq_laneq_f32((float32x4_t)a, q, 0); t = vfmaq_laneq_f32(t, (float32x4_t)b, q, 1); t = vfmaq_laneq_f32(t, (float32x4_t)c_, q, 2); return (V4)vfmaq_laneq_f32(t, (float32x4_t)d, q, 3);
+}
+#else
 static inline V4 v4(u32 a) { V4 v; memcpy(&v, MEM + a, 16); return v; }
 static inline void v4(u32 a, V4 v) { memcpy(MEM + a, &v, 16); }
+static inline V4 row(V4 x, V4 a, V4 b, V4 c_, V4 d) { return a * x[0] + b * x[1] + c_ * x[2] + d * x[3]; }
+#endif
 #define ARG(n) rd<u32>((u32)G(esp) + 4 * (n))
 #define ARGF(n) rd<float>((u32)G(esp) + 4 * (n))
 #define NRET(args) do { u32 esp = (u32)G(esp); (void)esp; EIP G(esp) += 4 + 4 * (args); } while (0)
@@ -17,16 +27,9 @@ static inline void v4(u32 a, V4 v) { memcpy(MEM + a, &v, 16); }
 
 // out = b * a, row vectors, like D3DXMatrixMultiply(out, b, a)
 static inline void mat_mul(u32 out, u32 a, u32 b) {
-  V4 a0 = v4(a), a1 = v4(a + 16), a2 = v4(a + 32), a3 = v4(a + 48), r[4];
-  for (u32 i = 0; i < 4; ++i) {
-    V4 x = v4(b + 16 * i);
-#ifdef __aarch64__
-    float32x4_t q = (float32x4_t)x, t = vmulq_laneq_f32((float32x4_t)a0, q, 0); t = vfmaq_laneq_f32(t, (float32x4_t)a1, q, 1); t = vfmaq_laneq_f32(t, (float32x4_t)a2, q, 2); r[i] = (V4)vfmaq_laneq_f32(t, (float32x4_t)a3, q, 3);
-#else
-    r[i] = a0 * x[0] + a1 * x[1] + a2 * x[2] + a3 * x[3];
-#endif
-  }
-  for (u32 i = 0; i < 4; ++i) v4(out + 16 * i, r[i]);
+  const V4 a0 = v4(a), a1 = v4(a + 16), a2 = v4(a + 32), a3 = v4(a + 48), b0 = v4(b), b1 = v4(b + 16), b2 = v4(b + 32), b3 = v4(b + 48);
+  const V4 r0 = row(b0, a0, a1, a2, a3), r1 = row(b1, a0, a1, a2, a3), r2 = row(b2, a0, a1, a2, a3), r3 = row(b3, a0, a1, a2, a3);
+  v4(out, r0); v4(out + 16, r1); v4(out + 32, r2); v4(out + 48, r3);
 }
 static inline void n_411040(CPU) { u32 out = ARG(1); mat_mul(out, ARG(2), ARG(3)); G(eax) = out; G(ecx) = 0; NRET(0); }
 
@@ -80,11 +83,11 @@ static inline void n_669b40(CPU) {
 // ---- animation of the skeletons, most of the work of the game's four worker threads. All channels of a track at one time: a channel whose keys
 // lie at the same times as the channel's before it needs no search of its own, so the last place is tried first.
 struct Track {
-  u32 at; float t; u32 k = 0;
+  u32 at; float t; u32 k = 0; float from = 0, to = 0, part = 0;   // the last interval and the place in it: mostly the same for every channel, and a division costs more than all the rest
   float operator()(u32 ch) {
     u32 a = at + ch * 8, n = rd<u32>(a + 4), first = rd<u32>(a + 8), times = ((first + n) << 4) + at; float f;
-    if (float lo, hi; k && k < n && (lo = rd<float>(times + 4 * k - 4)) <= t && (hi = rd<float>(times + 4 * k)) > t) f = (float)(((double)t - lo) / ((double)hi - lo));
-    else f = key_search(n, times, t, &k);
+    if (float lo, hi; k && k < n && (lo = rd<float>(times + 4 * k - 4)) <= t && (hi = rd<float>(times + 4 * k)) > t) f = lo == from && hi == to ? part : (from = lo, to = hi, part = (float)(((double)t - lo) / ((double)hi - lo)));
+    else { f = key_search(n, times, t, &k); if (k && k < n) from = rd<float>(times + 4 * k - 4), to = rd<float>(times + 4 * k), part = f; }
     u32 e = ((first + k) << 4) + at; double d = f;
     return (float)((((double)rd<float>(e) * d + (double)rd<float>(e + 4)) * d + (double)rd<float>(e + 8)) * d + (double)rd<float>(e + 12));
   }
@@ -140,13 +143,12 @@ static inline void n_667820(CPU) {
       u32 id = rd<u32>(rd<u32>(rd<u32>(own + 84) + 4 * rd<u32>(part + 20 + 4 * k) + 4) + 8); if (id == last) continue;
       last = id; u32 e = rd<u32>(rd<u32>(own + 68) + 4 * id + 4), n = rd<u32>(e); e += 4;
       for (; n; --n, e += 12, out += 48) {
-        u32 from = rd<u32>(e), a = rd<u32>(e + 4), b = rd<u32>(e + 8), m = matrix(b); V4 r[4] = {v4(m), v4(m + 16), v4(m + 32), v4(m + 48)};
+        u32 from = rd<u32>(e), a = rd<u32>(e + 4), b = rd<u32>(e + 8), m = matrix(b); V4 r0 = v4(m), r1 = v4(m + 16), r2 = v4(m + 32), r3 = v4(m + 48);
         if (a != b) {
-          u32 skin = rd<u32>((from >> 31 ? rd<u32>(other + 8) : own) + 64) + (from << 6) + 16; V4 q[4];
-          for (u32 j = 0; j < 4; ++j) { V4 x = v4(skin + 16 * j); q[j] = r[0] * x[0] + r[1] * x[1] + r[2] * x[2] + r[3] * x[3]; }
-          memcpy(r, q, sizeof r);
+          const u32 skin = rd<u32>((from >> 31 ? rd<u32>(other + 8) : own) + 64) + (from << 6) + 16; const V4 x0 = v4(skin), x1 = v4(skin + 16), x2 = v4(skin + 32), x3 = v4(skin + 48);
+          const V4 q0 = row(x0, r0, r1, r2, r3), q1 = row(x1, r0, r1, r2, r3), q2 = row(x2, r0, r1, r2, r3), q3 = row(x3, r0, r1, r2, r3); r0 = q0; r1 = q1; r2 = q2; r3 = q3;
         }
-        V4 p = __builtin_shufflevector(r[0], r[2], 0, 4, 1, 5), q = __builtin_shufflevector(r[1], r[3], 0, 4, 1, 5), z = __builtin_shufflevector(r[0], r[2], 2, 6, 3, 7), w = __builtin_shufflevector(r[1], r[3], 2, 6, 3, 7);
+        V4 p = __builtin_shufflevector(r0, r2, 0, 4, 1, 5), q = __builtin_shufflevector(r1, r3, 0, 4, 1, 5), z = __builtin_shufflevector(r0, r2, 2, 6, 3, 7), w = __builtin_shufflevector(r1, r3, 2, 6, 3, 7);
         v4(out, __builtin_shufflevector(p, q, 0, 4, 1, 5)); v4(out + 16, __builtin_shufflevector(p, q, 2, 6, 3, 7)); v4(out + 32, __builtin_shufflevector(z, w, 0, 4, 1, 5));
       }
     }
@@ -155,7 +157,7 @@ static inline void n_667820(CPU) {
 }
 // out = v * matrix
 static inline void n_410ed0(CPU) {
-  u32 out = ARG(1), m = ARG(2), in = ARG(3); V4 v = v4(in); v4(out, v4(m) * v[0] + v4(m + 16) * v[1] + v4(m + 32) * v[2] + v4(m + 48) * v[3]); G(eax) = out; NRET(0);
+  u32 out = ARG(1), m = ARG(2), in = ARG(3); v4(out, row(v4(in), v4(m), v4(m + 16), v4(m + 32), v4(m + 48))); G(eax) = out; NRET(0);
 }
 
 // Texture filter bits of every sampler in a list. The original copies 304 bytes and asks for the settings again per sampler.
@@ -165,6 +167,7 @@ static inline void n_408ba0(CPU) {
   if (list && rd<i32>(list + 8) > 0) {
     u32 f = rd<u32>(ARG(1) + 0x150), mode = rd<u32>(rd<u32>(0x75C600) + 0xE4), arr = rd<u32>(list + 16); i32 n = rd<i32>(list + 8);
     if (!mode) v = (f & 0x4000000 ? 2 : 1) | (f & 0x400 ? 2 : 1) << 4 | 2 << 8; else if (mode <= 2) v = 0x211;
+    for (i32 i = 0; i < n; ++i) __builtin_prefetch(MEM + rd<u32>(arr + 4 * i) + 10, 1);   // each lies somewhere else and is rarely in the cache
     for (i32 i = 0; i < n; ++i) { u32 e = rd<u32>(arr + 4 * i) + 10; u16 h = rd<u16>(e), w = (u16)((h & 0xF000) | v); if (w != h) wr<u16>(e, w); }
   }
   NRET(2);

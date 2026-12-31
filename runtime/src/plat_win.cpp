@@ -42,14 +42,16 @@ static void read_pad(PadInput* p, u32 player) {
       if (b == "lx-" || b == "lx+") k.axis = &PadInput::lx; if (b == "ly-" || b == "ly+") k.axis = &PadInput::ly; if (b == "rx-" || b == "rx+") k.axis = &PadInput::rx; if (b == "ry-" || b == "ry+") k.axis = &PadInput::ry; if (b == "lt") k.axis = &PadInput::lt; if (b == "rt") k.axis = &PadInput::rt; k.v = b.back() == '-' ? -1.f : 1.f; keys.push_back(k);
     }
   }
-  u64 t = (plat_ticks() - t0) * 1000 / plat_tick_rate();
+  static u64 last[2] = {t0, t0}, ran[2] = {}; const u64 now = plat_ticks(); ran[player & 1] += std::min(now - last[player & 1], plat_tick_rate() / 10); last[player & 1] = now;   // a pause of the PC does not count, or the keys would come before their menu
+  static const bool frames = getenv("DW6_FRAMES"); u64 t = frames ? (u64)g_presents * 1000 / 60 : ran[player & 1] * 1000 / plat_tick_rate();
   for (auto& k : keys) if (!k.set.empty() && t >= k.at) { size_t e = k.set.find('='); config_set(k.set.substr(0, e).c_str(), atoi(k.set.c_str() + e + 1)); host_log("test: %s", k.set.c_str()); k.set.clear(); }
   for (auto& k : keys) if (t >= k.at && (k.every ? (t - k.at) % k.every : t - k.at) < k.hold) { p->buttons |= k.bit; if (k.axis) p->*k.axis = k.v; }
 }
 void plat_rumble(float, u32, u32) {}
 u32 plat_pads(PadInput* p) { for (u32 i = 0; i < kControllers; ++i) p[i] = PadInput{}; read_pad(&p[0], 0); read_pad(&p[1], 1); return getenv("DW6_PAD2") ? 3 : 1; }
 void plat_controllers() { host_log("controller screen (Switch only)"); }
-bool plat_vsync() { static const char* e = getenv("DW6_NOLIMIT"); static u64 t0 = GetTickCount64(); return e && GetTickCount64() - t0 > strtoull(e, nullptr, 10) * 1000; }   // measuring: full speed from that second on
+// DW6_FRAMES=1: tests without a limit of 60 pictures per second; the pad script counts pictures (60 are 1000 ms), so it works at any speed.
+bool plat_vsync() { static const bool f = getenv("DW6_FRAMES"); if (f) return true; static const char* e = getenv("DW6_NOLIMIT"); static u64 t0 = GetTickCount64(); return e && GetTickCount64() - t0 > strtoull(e, nullptr, 10) * 1000; }   // measuring: full speed from that second on
 void plat_frame() {}
 static LONG WINAPI on_fault(EXCEPTION_POINTERS* e) {
   auto a = (u64)e->ExceptionRecord->ExceptionInformation[1];
