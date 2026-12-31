@@ -1,0 +1,29 @@
+# Runs when tools/release.sh pushes a tag. The NRO cannot be built here (it needs the game), so it comes from the branch "nro",
+# which holds nothing but that file and the notes. The branch is deleted once the release is complete.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: nro
+      - name: Check the file
+        run: sha256sum -c dw6-nx.nro.sha256 && [ "$(cat TAG)" = "$TAG" ]
+      - name: Only in a private repository
+        run: '[ "$(gh repo view "$GH_REPO" --json isPrivate --jq .isPrivate)" = true ]'
+      - name: Create the release
+        run: gh release create "$TAG" dw6-nx.nro --verify-tag --latest --title "Dynasty Warriors 6 $TAG" --notes-file NOTES.md
+      - name: Download it again, compare, clean up
+        run: |
+          mkdir check && gh release download "$TAG" --pattern dw6-nx.nro --dir check && cmp dw6-nx.nro check/dw6-nx.nro
+          git push origin --delete nro

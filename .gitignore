@@ -1,0 +1,9 @@
+GAME/
+build/
+output/
+toolchain/
+third_party/
+testing_logs/
+.vscode/
+__pycache__/
+*.pyc
