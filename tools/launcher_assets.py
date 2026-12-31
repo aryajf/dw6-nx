@@ -32,6 +32,11 @@ cy = ROW[0]; plate = [(108, cy - 35), (640, cy - 35), (640, cy + 36), (80, cy + 
 pm = mask_poly(plate) * (1 - ramp(400, 640)); base = base * (1 - 0.8 * pm) + np.array([10, 8, 5], np.float32) * 0.8 * pm
 edge = lines([[(600, cy - 35), (108, cy - 35), (80, cy + 36), (600, cy + 36)]], 2) * (1 - ramp(380, 600)); base += (np.array([176, 140, 88], np.float32) - base) * edge * 0.85
 ys = np.arange(h, dtype=np.float32)[:, None, None]; silver = np.array([232, 232, 236], np.float32) - np.clip((ys - cy) / 26, -1, 1) * 24
+blank = base.copy()                                  # the same without any letters, for the other languages: the plates go on behind them
+for (x0, x1), cy in zip(((176, 414), (176, 534), (176, 478)), ROW[1:]):
+    y0, y1 = cy - 30, cy + 32; l, r = blank[y0:y1, x0 - 14:x0].mean(1, keepdims=True), blank[y0:y1, x1:x1 + 14].mean(1, keepdims=True); f = np.linspace(0, 1, x1 - x0)[None, :, None]
+    blank[y0:y1, x0:x1] = l * (1 - f) + r * f + np.repeat(rng.normal(0, 2.5, (y1 - y0, x1 - x0, 1)), 3, 2)
+small(blank).save(OUT + "menu_blank.jpg", quality=92, subsampling=0)
 base = base * (1 - blur(np.repeat(TEXT[0] * 255, 3, 2), 3) / 255 * 0.6); base = base * (1 - TEXT[0]) + silver * TEXT[0]
 small(base).save(OUT + "menu.jpg", quality=94, subsampling=0)
 
@@ -41,8 +46,11 @@ l, r = box[:, 150:176].mean(1, keepdims=True), box[:, 508:530].mean(1, keepdims=
 box = box * (1 - a) + (l * (1 - f) + r * f) * a
 back = base[330:452, :800]                           # how much of the box covers what is behind it
 hexa = mask_poly([(80, 391), (128, 353), (505, 353), (585, 391), (560, 430), (120, 430)])[330:452, :800]
-glow = np.clip(box - np.where(base[330:452, :800] > 0, fill[:1].mean() * 0 + np.minimum(box, back), 0), 0, 255)
+glow0 = np.clip(box - np.where(base[330:452, :800] > 0, fill[:1].mean() * 0 + np.minimum(box, back), 0), 0, 255)
+glow = glow0
 for i, cy in enumerate(ROW):
+    pic = blank.copy(); y = cy - 391 + 330; under = pic[y:y + 122, :800]; out = under * (1 - hexa) + box * hexa + glow * (1 - hexa) * (1 - ramp(560, 800)[:, :800]); fade = np.clip(np.minimum(np.arange(122), np.arange(121, -1, -1)) / 12, 0, 1)[:, None, None]
+    pic[y:y + 122, :800] = under * (1 - fade) + out * fade; small(pic).crop((0, round(y * H / h) - 1, 640, round((y + 122) * H / h) + 1)).save(OUT + "blank%d.png" % i)
     pic = base.copy(); y = cy - 391 + 330; under = pic[y:y + 122, :800]
     if i == 0: pic[y:y + 122, :800] = m[330:452, :800]
     else:

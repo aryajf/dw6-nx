@@ -57,7 +57,7 @@ struct Async : Gpu {
   Twin* twin(D3dRes* r) {
     if (r->twin) return (Twin*)r->twin;
     Twin* t = new Twin; D3dRes& q = t->r; r->twin = t; t->mem = r->mem;
-    q.type = r->type; q.guest = r->guest; q.usage = r->usage; q.format = r->format; q.pool = r->pool; q.w = r->w; q.h = r->h; q.size = r->size; q.mem = r->mem; q.mips = r->mips; q.sub = r->sub; q.samples = r->samples; q.gw = r->gw; q.gh = r->gh; q.haze = r->haze;
+    q.type = r->type; q.guest = r->guest; q.usage = r->usage; q.format = r->format; q.pool = r->pool; q.w = r->w; q.h = r->h; q.size = r->size; q.mem = r->mem; q.mips = r->mips; q.sub = r->sub; q.samples = r->samples; q.gw = r->gw; q.gh = r->gh; q.haze = r->haze; q.sized = r->sized;
     q.code = r->code; q.levels = r->levels; for (auto& l : q.levels) l.mem = 0, l.dirty = l.locked = false; q.dirty = false; q.parent = r->parent ? &twin(r->parent)->r : nullptr; return t;
   }
   D3dRes* of(D3dRes* r) { return r ? &twin(r)->r : nullptr; }

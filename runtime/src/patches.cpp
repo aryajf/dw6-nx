@@ -1,5 +1,6 @@
 // Changes to the game's own behaviour. emit.py (HOOKS) routes the listed guest functions through here.
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include "host.h"
 
@@ -16,12 +17,23 @@ static std::map<std::string, int>& config() {
       {"light_haze", 1, "1 draws the smoke behind the menus at half resolution, which saves the GPU a lot of work, 0 at full resolution"},
       {"movies", 1, "1 plays the movies (the movie folder has to be on the SD card), 0 skips them"},
       {"mods", 1, "1 uses the replacement files of the DW6 Overhaul mod when there is a folder mods next to the game"}, {"mod_movies", 1, "1 plays the smoother movies of the mod (60 fps) when there is a folder mods/movie"}, {"movie_hardware", 1, "1 decodes movies with the video chip of the Switch, 0 with the processor"},
-      {"renbu_hold", 1, "1 keeps the Renbu gauge at the highest level the officer has, 0 lets it fall as in the original"}, {"outfit_unlock", 1, "added outfits: 0 open level by level up to 50, 1 all open from the start, 2 all at level 25"}, {"evolved_aura", 1, "1 lightning around officers in their evolved outfit, 0 none"}, {"musou_glow", 0, "1 blue glow while the Musou gauge is full"}, {"tome_aura", 1, "1 red glow while a Tome is active"}, {"challenges", 0, "1 hard stages bring mythic weapons and the king horses"},
+      {"renbu_hold", 1, "1 keeps the Renbu gauge at the highest level the officer has, 0 lets it fall as in the original"}, {"outfit_unlock", 1, "added outfits: 0 open level by level up to 50, 1 all open from the start, 2 all at level 25"}, {"evolved_aura", 1, "around officers in their evolved outfit: 0 nothing, 1 lightning, 2 energy flames, 3 both"}, {"musou_glow", 0, "1 blue glow while the Musou gauge is full"}, {"tome_aura", 1, "1 red glow while a Tome is active"}, {"challenges", 0, "1 hard stages bring mythic weapons and the king horses"},
+      {"challenges", 0, "1 adds the challenges of the mod with the mythic weapons and the horses of the kings as rewards"},
+      {"edge_smoothing", 0, "smooths the edges of the 3D picture without extra samples: 0 off, 1 FXAA (light), 2 SMAA (sharper, more work for the GPU)"}, {"movie_sharpness", 0, "sharpens the movies: 0 off, 1 light, 2 strong"},
+      {"camera_view", 1, "how much the battle camera sees: 0 near, 1 normal, 2 wide, 3 wider, 4 widest"}, {"draw_distance", 0, "buildings and trees are drawn from further away (one player, from the next battle): 0 normal, 1 far, 2 very far"},
+      {"soldier_detail", 0, "soldiers keep their fine model and stay visible further away (one player): 0 normal, 1 high, 2 highest"}, {"fog_reach", 0, "where the fog of a battle ends (from the next battle): 0 normal, 1 1.5 times as far, 2 twice, 3 three times"},
+      {"shadow_size", 0, "size of the shadow picture (from the next battle): 0 1024, 1 1536, 2 2048"}, {"shadow_steady", 0, "1 stops the edges of the shadows from flickering while the camera moves"},
+      {"language", 0, "language of the menus of this port: 0 English, 1 Bahasa Indonesia, 2 Japanese, 3 Chinese"},
       {"invert_camera_x", 0, "1 turns the camera the other way"}, {"invert_camera_y", 0, "1 swaps up and down"},
+      {"renbu_aura", 1, "1 shows the glow around the player at Renbu rank 1 to 3, 0 hides it"}, {"transform", 0, "the officer turns into the evolved outfit: 0 never, 1 in a Musou attack, 2 also while a Tome works, 3 with the first press of the Musou button when the gauge is full"},
+      {"cheat_health", 0, "1 keeps the life of the players full"}, {"cheat_musou", 0, "1 fills the Musou gauge again after every attack"}, {"cheat_renbu", 0, "1 keeps the Renbu gauge full"}, {"cheat_attack", 0, "damage dealt by the players: 0 normal, 1 twice, 2 five times, 3 defeats at once"}, {"cheat_time", 0, "1 stops the time limit of a battle"},
+      {"cheat_officers", 0, "1 unlocks every officer of the original game when a save is read; they stay unlocked in it"},
+      {"button_icons", 1, "buttons shown in the menus: 1 Nintendo Switch, 2 PlayStation, 3 Xbox, 0 keyboard keys (also in the menu)"},
       {"render_thread", 1, "1 prepares the drawing on a second core, 0 on the core of the game"},
       {"show_fps", 1, "1 shows the frame rate, the time per frame and the CPU time of the game (also in the menu: + and - together)"}, {"rumble", 50, "strength of the rumble, 0 to 100 (also in the menu)"},
       {"profile", 1, "1 writes prof/*.txt for finding slow code; costs about 1% speed"}};
     for (auto& x : k) m[x.n] = x.d;
+    for (auto& w : kWeaponSets) m[w.key] = 0;   // written by config_save
     std::map<std::string, bool> have;
     std::string p = plat_write_root() + "dw6-nx.ini"; FILE* f = fopen(p.c_str(), "r");
     if (f) { char l[256], n[64]; int d; while (fgets(l, sizeof l, f)) if (sscanf(l, " %63[a-z_0-9] = %d", n, &d) == 2) m[n] = d, have[n] = true; fclose(f);
@@ -32,10 +44,14 @@ static std::map<std::string, int>& config() {
   return v;
 }
 int config_int(const char* name) { auto& c = config(); auto i = c.find(name); return i == c.end() ? 0 : i->second; }
-void config_set(const char* name, int value) { config()[name] = value; }
+static std::atomic<u32> g_revision{0}; u32 config_revision() { return g_revision; }
+void config_set(const char* name, int value) { config()[name] = value; ++g_revision; }
 void config_save() {                        // puts the current values into the file and keeps the rest of it
   std::string p = plat_write_root() + "dw6-nx.ini", out; char l[256], n[64]; int d; FILE* f = fopen(p.c_str(), "r"); if (!f) return;
-  while (fgets(l, sizeof l, f)) { if (sscanf(l, " %63[a-z_0-9] = %d", n, &d) == 2) out += std::string(n) + "=" + std::to_string(config_int(n)) + "\n"; else out += l; }
+  std::map<std::string, int> left; for (auto& w : kWeaponSets) left[w.key] = config_int(w.key);
+  while (fgets(l, sizeof l, f)) { if (sscanf(l, " %63[a-z_0-9] = %d", n, &d) == 2) out += std::string(n) + "=" + std::to_string(config_int(n)) + "\n", left.erase(n); else out += l; }
+  if (!left.empty()) out += "; other weapons and moves for these officers: 1 on, 0 the original ones\n";
+  for (auto& x : left) out += x.first + "=" + std::to_string(x.second) + "\n";
   fclose(f); if ((f = fopen(p.c_str(), "w"))) { fwrite(out.data(), 1, out.size(), f); fclose(f); }
 }
 
@@ -95,7 +111,7 @@ void hook_612290(Cpu* c, GuestFn original) {
 static void right_stick(u32 who, u32 at);
 void hook_616a50(Cpu* c, GuestFn original) {
   original(c);
-  options_frame();
+  options_frame(); detail_frame();
   for (u32 who = 0; who < 2; ++who) right_stick(who, 0x140 * who);
 }
 static void right_stick(u32 who, u32 at) {
@@ -112,4 +128,30 @@ void hook_41d230(Cpu* c, GuestFn original) {
   u32 x[2], y[2]; auto mirror = [](u32 v) { return 254 - std::min(v & 0xFF, 254u); };   // 0x140 bytes per player
   for (u32 i = 0; i < 2; ++i) { u32 at = 0x140 * i; x[i] = rd<u32>(at + 0x75BF08); y[i] = rd<u32>(at + 0x75BF10); if (!config_int("invert_camera_x")) wr<u32>(at + 0x75BF08, mirror(x[i])); if (!config_int("invert_camera_y")) wr<u32>(at + 0x75BF10, mirror(y[i])); }
   original(c); for (u32 i = 0; i < 2; ++i) { wr<u32>(0x140 * i + 0x75BF08, x[i]); wr<u32>(0x140 * i + 0x75BF10, y[i]); }
+}
+
+// ---- cheats (Settings of the main menu, and + and - while playing). They only touch the units of the players in a battle.
+// Unit: +34 model, +58 action, +E8 bits 0-1 the player, +100 / +104 life most / now, +10C / +110 Musou most / now, +118 Renbu gauge (0 to 1000).
+static u32 player_unit(u32 i) {
+  u32 b = rd<u32>(0x75C4BC); if (!b) b = rd<u32>(0x75C4D0); u32 units = b ? rd<u32>(b + 8) : 0, u = units + 0xE30 + 0x2F0 * i;
+  return units && rd<u32>(u + 0x34) && rd<u32>(u + 0xE8) & 3 && rd<float>(u + 0x104) >= 1 ? u : 0;
+}
+static bool in_musou(u32 unit) { i32 a = rd<i16>(unit + 0x58); return (a >= 0x185 && a <= 0x191) || a == 0x194 || (a >= 0x198 && a <= 0x19A) || a == 0x1A4 || a == 0x1A5 || (a >= 0x1C1 && a <= 0x1C6); }
+void cheats_frame() {
+  bool life = config_int("cheat_health"), musou = config_int("cheat_musou"), renbu = config_int("cheat_renbu");
+  if (life || musou || renbu) for (u32 i = 0; i < 2; ++i) if (u32 u = player_unit(i)) {
+    if (life) wr<u32>(u + 0x104, rd<u32>(u + 0x100));
+    if (musou && !in_musou(u)) wr<u32>(u + 0x110, rd<u32>(u + 0x10C));   // an attack still ends when its gauge is empty
+    if (renbu) wr<float>(u + 0x118, 1000);
+  }
+  // the battle's clock at +20 goes on, because the events of a stage wait for it; the limit at +24 moves along (60 ticks a second, 90 minutes)
+  if (config_int("cheat_time")) if (u32 s = rd<u32>(0x75C4DC)) { u32 now = rd<u32>(s + 0x20), most = rd<u32>(s + 0x24); if (rd<u32>(s + 0x28) == 5 && most && now < most) wr<u32>(s + 0x24, now + 324000); }
+  static u32 n = 0; if (config_int("cheat_officers") && g_ready && n++ % 60 == 0) { u32 k = 0; for (u32 i = 0; i < 41; ++i) if (u32 at = kOpt + 0xBFC + 0xA8 * i; !rd<u8>(at)) wr<u8>(at, 1), ++k; if (k) host_log("cheats: %u officers unlocked", k); }
+}
+// The damage of one hit: EDI who strikes, EAX who is hit, [esp+4] a record with the damage at +4. The original limits it to 1 to 1000.
+void hook_4db6f0(Cpu* c, GuestFn original) {
+  u32 from = c->edi, to = c->eax, hit = rd<u32>(c->esp + 4); original(c); int more = config_int("cheat_attack");
+  auto player = [](u32 u) { return u && rd<u32>(u + 0xE8) & 3; };
+  if (player(to)) { if (config_int("cheat_health")) wr<float>(hit + 4, 0); }
+  else if (more && player(from)) wr<float>(hit + 4, more == 3 ? std::max(1000.0f, to ? rd<float>(to + 0x100) : 0.0f) : rd<float>(hit + 4) * (more == 2 ? 5.0f : 2.0f));
 }

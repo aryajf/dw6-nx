@@ -9,7 +9,7 @@ struct D3dRes {                             // texture, surface, buffer, shader,
   std::vector<D3dLevel> levels;             // faces * mips
   u32 mips = 1; D3dRes* parent = nullptr; u32 sub = 0; std::vector<u32> children;
   std::vector<u32> code;                    // shader tokens or declaration elements
-  bool dirty = true; u32 dirty_lo = 0, dirty_hi = 0, rev = 0, lock_lo = 0, lock_hi = 0; void* gpu = nullptr; u32 samples = 0; bool ms = false, ms_dirty = false; void* gpu_ms = nullptr; u32 gw = 0, gh = 0; bool haze = false; void* twin = nullptr;   // gw, gh: size of the image when it is not w x h (Scale below); twin: see render_thread.cpp; rev counts locks; lock_* is the range of the last one
+  bool dirty = true; u32 dirty_lo = 0, dirty_hi = 0, rev = 0, lock_lo = 0, lock_hi = 0; void* gpu = nullptr; u32 samples = 0; bool ms = false, ms_dirty = false; void* gpu_ms = nullptr; u32 gw = 0, gh = 0; bool haze = false, sized = false; void* twin = nullptr;   // gw, gh: size of the image when it is not w x h (Scale below); twin: see render_thread.cpp; rev counts locks; lock_* is the range of the last one
 };
 // Anti-aliasing: the game draws the scene into a texture of the screen's size and only then on the screen, so a multisampled back
 // buffer would smooth nothing but the menus. Instead the scene itself gets an image with `samples` samples (gpu_ms). It is used from
@@ -54,6 +54,13 @@ struct Scale {
   static void rect(const D3dRes* r, const u32* in, u32* out) { u32 all[4] = {0, 0, r->w, r->h}; if (!in) in = all; for (u32 i = 0; i < 4; ++i) out[i] = (u32)((float)in[i] * (i & 1 ? y(r) : x(r)) + 0.5f); }   // left, top, right, bottom
   static bool depth_fits(const D3dState& s) { D3dRes *c = s.rt[0], *z = s.ds; return c && z && (float)z->w * x(z) >= (float)c->w * x(c) && (float)z->h * y(z) >= (float)c->h * y(c) && z->ms == ms_owner(c)->ms; }
 };
+// Shaders of post.h (D3dRes::sized) are told by the backend how large the pictures really are: only it knows the size of the scene.
+// sx, sy: what moves a vertex by half a pixel of the target in this backend.
+inline void post_sizes(const D3dState& s, float sx, float sy) {
+  if (!s.ps || !s.ps->sized || !s.tex[0]) return;
+  D3dState& t = const_cast<D3dState&>(s); const D3dRes* r = s.tex[0]; float w = (float)r->w * Scale::x(r), h = (float)r->h * Scale::y(r), v[4] = {1 / w, 1 / h, w, h}, o[4] = {sx, sy, 0, 0};
+  memcpy(t.vsf[0], o, 16); memcpy(t.vsf[1], v, 16); memcpy(t.psf[0], v, 16); ++t.vs_rev; ++t.ps_rev;
+}
 struct D3dDraw { u32 prim, count, start; i32 base; bool indexed; u32 min_index, num_vertices; u32 vertices, up_vertices, up_stride, up_indices, up_index_format; };
 
 struct Gpu {
@@ -67,6 +74,7 @@ struct Gpu {
   virtual void set_back(D3dRes* back) { (void)back; }
   virtual void sync(D3dRes* r) { (void)r; }   // take over the changed contents now
 };
+void buttons_loaded(D3dRes* r); void buttons_gone(D3dRes* r); void buttons_frame();   // buttons.cpp
 Gpu* gpu_async(Gpu* backend);               // the same backend, run by its own thread (render_thread.cpp)
 Gpu* gpu_create();                          // null_gpu.cpp or deko_gpu.cpp
 u32 d3d_block_bytes(u32 format, bool* compressed);

@@ -38,6 +38,7 @@ class Fn:
         for r, s in ((i.memory_base, 1), (i.memory_index, i.memory_index_scale)):
             if r != R.NONE:
                 n = REGS[r][0]; self.used.add(n); t.append(n if s == 1 else "%s*%d" % (n, s))
+        if i.ip in LIVE_AT: return "rd<u32>(0x%xu)" % (i.ip + LIVE_AT[i.ip])
         d = i.memory_displacement & 0xFFFFFFFF; sd = d - (d >> 31 << 32)
         # A small offset cannot carry a valid pointer across 4 GB, so it may be added in 64 bits, where AArch64 has it for free.
         if t and i.segment_prefix not in (R.FS, R.GS) and -0x10000 < sd < 0x10000: return ("A(%s,%d)" if len(t) == 1 else "A((u32)(%s),%d)") % ("+".join(t), sd)   # esp is a 64-bit local: a sum with it must wrap
@@ -61,6 +62,8 @@ class Fn:
             return "(u32)rd<u%d>(%s)" % (b, self.ea(i))
         if kind in IMM:
             b = bits or 32
+            if i.ip in LIVE_32: return "rd<u32>(0x%xu)" % (i.ip + LIVE_32[i.ip])
+            if i.ip in LIVE: return "((u32)(i32)(i8)rd<u8>(0x%xu)&0x%xu)" % (i.ip + LIVE[i.ip], (1 << b) - 1)
             return "0x%xu" % (i.immediate(k) & ((1 << b) - 1))
         raise Unsupported("op")
 
@@ -297,6 +300,7 @@ class Fn:
         if m == M.CVTPD2PS: d = self.x(i, 0); return P("{Xmm s=%s;%s.f[0]=(float)s.e[0];%s.f[1]=(float)s.e[1];%s.q[1]=0;}" % (self.xv(i, 1), d, d, d))
         if m == M.CVTDQ2PD: d = self.x(i, 0); return P("{u64 t=%s;%s.e[0]=(i32)t;%s.e[1]=(i32)(t>>32);}" % (self.xs(i, 1, "q", "u64"), d, d))
         if m == M.CVTDQ2PS: d = self.x(i, 0); return P("{Xmm s=%s;for(int k=0;k<4;++k)%s.f[k]=(float)s.i[k];}" % (self.xv(i, 1), d))
+        if m == M.CVTTPS2DQ: d = self.x(i, 0); return P("{Xmm s=%s;for(int k=0;k<4;++k)%s.i[k]=cvt_i32(s.f[k]);}" % (self.xv(i, 1), d))
         if m in (M.CVTSI2SS, M.CVTSI2SD): f, t, _ = F[ty]; return P("%s.%s[0]=(%s)(i32)%s;" % (self.x(i, 0), f, t, self.rd(i, 1, 32)))
         if m in (M.CVTTSS2SI, M.CVTTSD2SI): f, t = ("f", "float") if m == M.CVTTSS2SI else ("e", "double"); return P(self.wr(i, 0, "cvt_i32(%s)" % self.xs(i, 1, f, t)))
         if m in (M.CVTSS2SI, M.CVTSD2SI): f, t = ("f", "float") if m == M.CVTSS2SI else ("e", "double"); return P(self.wr(i, 0, "round_i32(%s,c->mxcsr>>13)" % self.xs(i, 1, f, t)))
@@ -424,7 +428,7 @@ class Fn:
 
     def body(self):
         em = self.em; self.blocks = em.blocks(self.va)
-        self.sync = any(i.memory_base == R.NONE and i.memory_displacement in em.sync for b in self.blocks.values() for i in b or ())
+        self.sync = self.va not in NOSYNC and any(i.memory_base == R.NONE and i.memory_displacement in em.sync for b in self.blocks.values() for i in b or ())
         order = [self.va] + sorted(b for b in self.blocks if b != self.va)
         for n, a in enumerate(order):
             self.out.append("L_%x:;" % a)
@@ -454,7 +458,7 @@ class Fn:
             if i.mnemonic == M.INT3: return P('SAVE guest_trap(c,0x%xu,"int3");' % i.ip)
             if fc == FlowControl.CONDITIONAL_BRANCH:
                 n = MN[i.mnemonic]
-                if n[1:] in CC: return P("if(%s){%s}" % (CC[n[1:]], self.goto(i.near_branch_target)))
+                if n[1:] in CC: return P("if(%s%s){%s}" % (CC[n[1:]], "||rd<u8>(0x%xu)==0xEB" % i.ip if i.ip in LIVE_JMP else "", self.goto(i.near_branch_target)))
                 self.used.add("ecx")
                 if n == "JECXZ": return P("if(!ecx){%s}" % self.goto(i.near_branch_target))
                 c = {"LOOP": "", "LOOPE": "&&zf", "LOOPNE": "&&!zf"}[n]
@@ -513,10 +517,18 @@ class Fn:
 
 
 # Guest functions the runtime wraps: f_X calls hook_X(cpu, original) in runtime/src/patches.cpp.
-HOOKS = {0x41D230, 0x5BE890, 0x60D350, 0x612290, 0x616A50}
+HOOKS = {0x41D230, 0x487A70, 0x489500, 0x48F5E0, 0x4DB6F0, 0x5BE890, 0x60D350, 0x612290, 0x616A50, 0x662E40, 0x66E260, 0x66E870}
+# Compares whose number the mod changes at the start or not, by the weapon sets that are on (weapon_kinds.cpp, kFan): where the byte is.
+# It is read when the code runs. The runtime knows the same two places (ModPatch in overhaul.cpp).
+LIVE = {0x51F9E3: 1, 0x51E2A7: 2, 0x4AEB8E: 2}
+# The same for the picture options (runtime/src/detail.cpp writes into the game's code): numbers of 32 bits (shadow map, room for the matrices
+# of a stage, reach of the ground), addresses of constants (detail of the soldiers), and a jump that is always taken when its byte is EB.
+LIVE_32 = {0x40F008: 1, 0x40F00D: 1, 0x40F039: 1, 0x40F03E: 1, 0x48FB34: 3, 0x492A4F: 1, 0x492A7F: 1, 0x492A60: 1, 0x492A90: 1}
+LIVE_AT = {0x5087A8: 4, 0x5087B5: 4, 0x50869E: 4, 0x5086A8: 4, 0x5086D9: 4, 0x5086B0: 4, 0x4E9C41: 3, 0x4D6D57: 3}
+LIVE_JMP = {0x508776}
 # Guest functions with a hand-written version n_X in runtime/include/native.h.
 HOT = {int(x, 16) for x in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hot.txt"))}   # placed side by side (tools/hotlist.py)
-NATIVE = {0x408BA0, 0x411040, 0x48E910, 0x48E9F0, 0x4ECB00, 0x669A90, 0x669B40}; NATIVE_IF = {0x408BA0}   # NATIVE_IF_X says when the native one can run
+NATIVE = {0x408BA0, 0x411040, 0x48E910, 0x48E9F0, 0x4ECB00, 0x520E80, 0x5662A0, 0x6272A0, 0x627500, 0x669A90, 0x669B40}; NATIVE_IF = {0x408BA0, 0x5662A0, 0x6272A0, 0x627500}   # NATIVE_IF_X says when the native one can run
 # Accessors of objects that are created on first use, and the variable that holds the pointer: calls test it in place.
 GETTERS = {0x403120: 0x75C3F0, 0x4033A0: 0x75C3F8, 0x407820: 0x75C408, 0x60E550: 0x75C600}
 
@@ -525,6 +537,8 @@ GETTERS = {0x403120: 0x75C3F0, 0x4033A0: 0x75C3F8, 0x407820: 0x75C408, 0x60E550:
 # Functions that use one of these imports get the memory order of x86: RELEASE before each store, ACQUIRE before each branch and return.
 SYNC = {"Sleep", "SetEvent", "ResetEvent", "WaitForSingleObject", "WaitForMultipleObjects", "MsgWaitForMultipleObjects", "InterlockedIncrement", "InterlockedDecrement",
         "InterlockedExchange", "InterlockedExchangeAdd", "InterlockedCompareExchange", "ReleaseSemaphore", "PostThreadMessageA", "EnterCriticalSection", "LeaveCriticalSection", "ExitThread"}
+# The two passes over the battle effects only use locks and events, which are full barriers themselves, and read the lists in between without polling.
+NOSYNC = {0x583E10, 0x584010}
 
 
 def imports(img):

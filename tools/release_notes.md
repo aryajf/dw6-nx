@@ -1,16 +1,33 @@
 Rilis pertama Dynasty Warriors 6 untuk Nintendo Switch (homebrew, Atmosphere).
 
-**Memasang:** salin `dw6-nx.nro` ke `sdmc:/switch/dw6-nx/`, di folder yang sama dengan file game dan folder `mods/`. File game tetap diperlukan; NRO ini tidak memuatnya. Buka hbmenu dengan menahan R saat membuka game apa pun, lalu pilih Dynasty Warriors 6. `shaders.pak` yang lama tidak dipakai lagi dan boleh dihapus.
+**Memasang:** salin `dw6-nx.nro` ke `sdmc:/switch/dw6-nx/`, di folder yang sama dengan file game dan folder `mods/`. File game tetap diperlukan; NRO ini tidak memuatnya. Buka hbmenu dengan menahan R saat membuka game apa pun, lalu pilih Dynasty Warriors 6.
+
+**Kalau v1.0 yang lama sudah terpasang:** ganti file NRO-nya lewat kabel sekali ini. Versi lama hanya membandingkan nomor versi, jadi Update Game di dalamnya tidak melihat pembaruan ini. Sesudahnya Update Game mengenali rilis yang diganti.
 
 **Baru**
-- Menu utama sebelum game: Start Game, Settings, Update Game, Exit Game, dengan musik dan layar loading.
+- Menu utama: Start Game, Settings, Update Game, Exit Game, dengan musik dan layar loading.
+- Settings enam halaman (Game, Graphics, Auras, Weapons, Cheats, Language) dengan keterangan untuk setiap opsi. Yang aman diubah saat bermain juga ada di menu + dan -.
+- Graphics: FXAA atau SMAA, jarak pandang, detail prajurit, jarak kabut, bayangan lebih tajam dan stabil, sudut pandang kamera. Semuanya mati di awal.
+- Auras: Aura Renbu, aura evolusi dengan petir atau api, berubah wujud saat Musou.
+- Weapons: 16 senjata dan jurus alternatif, per perwira atau semuanya.
+- Cheats: nyawa, Musou, dan Renbu penuh, kekuatan serangan, tanpa batas waktu, buka semua perwira.
+- Challenges, dengan senjata mythic dan kuda para raja.
+- Ikon tombol Nintendo Switch, PlayStation, atau Xbox.
+- Penajam movie.
+- Menu dalam bahasa Inggris, Indonesia, Jepang, dan Cina. Teks di dalam game tetap Inggris.
+- DYNAMIC LIGHTING bisa dinyalakan bersama ANTI-ALIASING.
 - Update Game mengambil NRO terbaru dari repo ini. Selama repo private, buat token read-only dan simpan di `github_token.txt`; caranya ada di README.
 - Perubahan di OPTIONS tersimpan sendiri.
 
 **Diperbaiki**
+- Layar pemain 2 hitam.
+- Musik menu utama tidak mulai.
+- Beban CPU di Hu Lao Gate dikurangi.
 - Suara pilihan menu yang hilang.
 - Force close saat memilih warhorse di Camp dan Preparation.
 - Framedrop saat memilih karakter di Story Mode.
 - Tekstur aneh di antara briefing dan movie.
 
-Perbaikan dan menu baru ini sudah diuji di PC, belum di konsol.
+**Yang perlu diketahui**
+- Jarak pandang, detail prajurit, jarak kabut, bayangan tajam, SMAA, dan DYNAMIC LIGHTING menambah beban. Kalau fps turun, matikan jarak pandang lebih dulu.
+- Opsi baru dan perbaikan layar pemain 2, musik menu, serta Hu Lao Gate sudah diuji di PC, belum di konsol.

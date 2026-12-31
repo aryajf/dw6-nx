@@ -14,9 +14,11 @@ void screen_show(bool changed);            // puts them on the display and waits
 void screen_draw(bool changed);            // puts them into the game's picture
 void screen_close();
 
-struct Update { enum State { Idle, Checking, Latest, Newer, Loading, Ready, Failed } state = Idle; std::string tag, text; u64 done = 0, total = 0; };
+struct Update { enum State { Idle, Checking, Latest, Newer, Loading, Ready, Failed } state = Idle; bool rebuilt = false; std::string tag, text; u64 done = 0, total = 0; };
 Update update_now();                       // updater.cpp
 void update_check();
 void update_load();                        // the release that update_check found, into dw6-nx.nro.new
+bool image_load(const char* name, int* w, int* h, std::vector<u32>* argb);   // a picture from that folder
 std::string plat_assets();                 // folder with the launcher's pictures and music
+std::string plat_self();                   // the file of the running program, "" if there is none
 bool plat_install(const std::string& file);   // replaces the running program; it has to be started again

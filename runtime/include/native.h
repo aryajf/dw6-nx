@@ -89,3 +89,56 @@ static inline void n_408ba0(CPU) {
   }
   NRET(2);
 }
+
+// ---- boxes of the interface (text, icons, gauges): four corners in the locked vertex buffer, six indices. The original writes them one float at a
+// time through a pointer in memory. Batch: +A0 first vertex, +A4 vertices, +9C triangles, +AC indices, +B0 primitive type, +C0 / +C4 write pointers.
+// The first box of a batch, which locks the buffers or draws what is waiting, goes to the original.
+#define QUAD_ROOM(b) (rd<u32>((b) + 0xC0) && rd<u32>((b) + 0xB0) == 4 && (i32)(rd<u32>((b) + 0xA0) + rd<u32>((b) + 0xA4)) <= 0x3FA)
+#ifdef GUEST_PINNED
+#define CPU_AND
+#define CPU_ARG
+#else
+#define CPU_AND Cpu* c,
+#define CPU_ARG c,
+#endif
+struct Corners { V4 a, b; };                // x0 y0 x1 y1, x2 y2 x3 y3
+static inline void quad(CPU_AND u32 b, const Corners& p, const Corners& t, u32 z, const u32* colour) {
+  u8* v = MEM + rd<u32>(b + 0xC0); u32 ip = rd<u32>(b + 0xC4), first = rd<u32>(b + 0xA0), have = rd<u32>(b + 0xA4), one = rd<u32>(0x715A3C); u16 n = (u16)(first + have);
+  const float* q = (const float*)&p; const float* u = (const float*)&t;
+  for (u32 i = 0; i < 4; ++i, v += 28) { memcpy(v, q + 2 * i, 8); memcpy(v + 8, &z, 4); memcpy(v + 12, &one, 4); memcpy(v + 16, colour + i, 4); memcpy(v + 20, u + 2 * i, 8); }
+  const u16 x[6] = {n, (u16)(n + 2), (u16)(n + 3), n, (u16)(n + 3), (u16)(n + 1)}; memcpy(MEM + ip, x, 12);
+  wr<u32>(b + 0xC0, rd<u32>(b + 0xC0) + 112); wr<u32>(b + 0xC4, ip + 12); wr<u32>(b + 0xA4, have + 4); wr<u32>(b + 0xAC, rd<u32>(b + 0xAC) + 6); wr<u32>(b + 0x9C, rd<u32>(b + 0x9C) + 2);
+  G(eax) = (u32)n + 1; G(ecx) = 2; G(edx) = ip + 10;
+}
+static inline Corners corners(u32 a) { return {v4(a), v4(a + 16)}; }
+static inline Corners half_up(Corners p) { const float h = (float)rd<double>(0x7247C0); p.a -= h; p.b -= h; return p; }   // to the centres of the pixels
+static inline u32 argb(u32 c) { return (c & 0xFF00FF00) | (c & 0xFF) << 16 | (c >> 16 & 0xFF); }
+#define NATIVE_IF_627500 QUAD_ROOM(G(esi))
+static inline void n_627500(CPU) {
+  u32 k[4] = {ARG(4), ARG(5), ARG(6), ARG(7)}; quad(CPU_ARG G(esi), corners(ARG(1)), corners(ARG(2)), ARG(3), k); NRET(7);
+}
+// The same with one colour, given as bytes R G B A.
+#define NATIVE_IF_6272a0 QUAD_ROOM(G(esi))
+static inline void n_6272a0(CPU) {
+  u32 a = argb(ARG(2)); const u32 k[4] = {a, a, a, a}; quad(CPU_ARG G(esi), half_up(corners(G(eax))), corners(ARG(1)), ARG(3), k); NRET(3);
+}
+// A rectangle (edi: left, top, right, bottom on a screen of 1280x720) with a part of a texture (eax: the same).
+#define NATIVE_IF_5662a0 rd<u32>(0x75C600) && QUAD_ROOM(ARG(1))
+static inline void n_5662a0(CPU) {
+  static const u16 w[11] = {640, 800, 1024, 1280, 1280, 1280, 1280, 1600, 1600, 1920, 1920}, h[11] = {360, 450, 576, 720, 720, 720, 720, 900, 900, 1080, 1080};
+  u32 mode = rd<u32>(rd<u32>(0x75C600) + 0xD0); if (mode > 10) mode = 2;
+  double sx = w[mode] / rd<double>(0x724E78), sy = h[mode] / rd<double>(0x724E70); u32 r = G(edi), a = argb(ARG(2)), k[4] = {a, a, a, a}; V4 t = v4(G(eax));
+  float x0 = (float)(sx * rd<float>(r)), y0 = (float)(sy * rd<float>(r + 4)), x1 = (float)(sx * rd<float>(r + 8)), y1 = (float)(sy * rd<float>(r + 12));
+  quad(CPU_ARG ARG(1), half_up({V4{x0, y0, x1, y0}, V4{x0, y1, x1, y1}}), {V4{t[0], t[1], t[2], t[1]}, V4{t[0], t[3], t[2], t[3]}}, ARG(3), k); NRET(0);
+}
+
+// Unpacks a compressed file (eax, behind its 16 bytes of header) to ecx: plain bytes, runs of one byte, repeats of earlier output.
+static inline void n_520e80(CPU) {
+  const u8* s = MEM + G(eax) + 16; u8* d = MEM + G(ecx); u32 left = G(ecx);
+  while (u32 k = *s++) {
+    if (k & 0x80) { u32 back = ((k & 7) << 8 | *s++) + 1, n = (k >> 3 & 15) + 3; const u8* f = d - back; if (back >= n) memcpy(d, f, n), d += n; else while (n--) *d++ = *f++; }
+    else if (k & 0x40) { u32 n = ((k & 0x3F) << 8) + *s++ + 4; u8 v = *s++; memset(d, v, n); d += n; left = (left & ~0xFFu) | v; }
+    else { memcpy(d, s, k); d += k; s += k; }
+  }
+  G(eax) = 0; G(ecx) = left; NRET(0);
+}

@@ -186,6 +186,7 @@ bool plat_install(const std::string& file) {
   if (rename(file.c_str(), g_self.c_str())) { host_log("update: %s cannot be put in place (%d)", file.c_str(), errno); rename(old.c_str(), g_self.c_str()); return false; }
   remove(old.c_str()); fsdevCommitDevice("sdmc"); host_log("update: %s replaced", g_self.c_str()); return true;
 }
+std::string plat_self() { return g_self; }
 int main(int argc, char** argv) {
   mkdir((g_root + "save").c_str(), 0777); host_log("build %s", BUILD_STAMP); if (R_FAILED(romfsInit())) host_log("romfs is missing");
   if (argc > 0 && argv[0] && !strncmp(argv[0], "sdmc:/", 6) && strstr(argv[0], ".nro")) g_self = argv[0];

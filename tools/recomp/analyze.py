@@ -20,11 +20,11 @@ RARE = {getattr(Mnemonic, n) for n in ('INSB', 'INSD', 'OUTSB', 'OUTSD', 'IN', '
 MOD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build", "mod")
 MODULE, TEXT_END = 0xC00000, 0x6E3000
 # A stub that returns somewhere else than behind the call: address of the call -> where it may return to.
-ALT_RET = {0x59F18C: 0x59F258, 0x51D605: 0x51D655, 0x51C849: 0x51C8BE}
+ALT_RET = {0x59F18C: 0x59F258, 0x51C718: 0x51C849, 0x51D4D0: 0x51D605, 0x51D605: 0x51D655, 0x51C849: 0x51C8BE}
 
 # Stubs of the module that a patched call enters and that may leave the calling function altogether (they drop their own return
 # address). By name, with the places in the game that they jump back to through a register.
-SKIPS = {"Hook_ClipEv": [], "SpawnRowGuardEv": [], "Hook_LINE3Ev": [], "Hook_LOADBANKEv": [0x59C9C5]}
+SKIPS = {"Hook_ClipEv": [], "SpawnRowGuardEv": [], "Hook_LINE3Ev": [], "MusouCheckEv": [], "Hook_LOADBANKEv": [0x59C9C5]}
 
 
 # Mistakes of the game that are corrected before the translation (address, original bytes, new bytes) when the module is left out.
@@ -88,7 +88,7 @@ class Image:
             if kind == "hash": self.hash = a
             if kind == "patch":
                 mem[o:o + len(data)] = data
-                if data[0] == 0xE9: self.jumps.add((a + 5 + struct.unpack_from("<i", data, 1)[0]) & 0xFFFFFFFF)
+                if data[0] == 0xE9 and len(data) >= 5: self.jumps.add((a + 5 + struct.unpack_from("<i", data, 1)[0]) & 0xFFFFFFFF)
             if kind == "detour":
                 n, ins = 0, []
                 while n < 5: i = Decoder(32, bytes(mem[o + n:o + n + 16]), ip=a + n).decode(); ins.append(i); n += i.len

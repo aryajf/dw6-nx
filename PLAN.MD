@@ -20,9 +20,9 @@ Dari `dw6overhaul.log` di PC ini, saat battle dengan setelan Ultra: update 2,3-3
 | 8 | Audio (DirectSound -> audout) | Jalan di konsol. Mixer tidak lagi memegang lock selama mencampur suara; efeknya belum diukur di konsol |
 | 9 | Uji konsol | `testing_logs/run1/` sampai `run11/` (hanya lokal, tidak di git); v1.0 menunggu run12 |
 | 10 | Profiling dan optimasi 60 fps di konsol | Berjalan. Run3: 8% waktu thread game habis di perebutan lock, 12% di `Sleep`. Sudah diubah: lock mixer dan handle, `Sleep(0)` adaptif, konstanta shader, pemakaian ulang thread, alpha test. Setelah run7: tujuh fungsi terpanas ditulis native (`native.h`) dan empat getter dibaca di tempat. Di profil Xu Chang, fungsi filter sampler (`408ba0` dengan `memmove` dan `60e550` yang dipanggilnya) memakan 22-27% thread game. Sisa terbesar: menunggu worker di `6870e0`, 13-30%. Setelah run8: thread render terpisah, dan kode yang sering dipakai ditaruh berdekatan (`HOT`, `hot.txt`, `tools/hotlist.py`). Target di Hu Lao Gate FAR: 18,3 -> 16,6 ms per frame, menunggu run9. Run9, Hu Lao Gate: 45-51 fps, dibatasi GPU (18-19 ms per frame; thread game 14,4-16,1 ms). Jawabannya resolusi adegan dinamis (100-70 %, antarmuka tetap 720p) dan anisotropi maksimal 4; teruji di PC, **belum diukur di konsol** |
-| 11 | Mod DW6 Overhaul | Tahap 1 (file pengganti) dan tahap 2 (fitur DLL) selesai di PC: 10 perwira tamu, perwira dan pertempuran PS2, 267 kostum, kuda, senjata mythic, menu musik 156 lagu, suara. **Belum diuji di konsol.** Belum ikut: api energi pada aura (`aura_glow`) dan `draw_distance` mod |
+| 11 | Mod DW6 Overhaul | Tahap 1 (file pengganti) dan tahap 2 (fitur DLL) selesai di PC: 10 perwira tamu, perwira dan pertempuran PS2, 267 kostum, kuda, senjata mythic, menu musik 156 lagu, suara. **Belum diuji di konsol.** Ikon tombol Switch di menu (`buttons.cpp`, pengganti `prompt_glyphs` mod) selesai di PC. Belum ikut: lihat "Fitur mod yang belum ada" |
 | 12 | Movie | Jalan di konsol dengan suara (run8). Movie HD mod (720p, 60 gambar per detik) jalan di PC; di Switch memakai dekoder video perangkat keras (NVDEC lewat FFmpeg), **belum diuji di konsol**. Tanpa dekoder itu dipakai movie asli |
-| 14 | Menu utama, layar loading, update | Selesai di PC (`launcher.cpp`, `updater.cpp`): menu dengan musik, Settings, unduhan dari server tiruan (berhasil, versi sama, file rusak ditolak), jawaban GitHub untuk repo private. **Belum diuji di konsol**, termasuk penggantian NRO (`plat_install`) dan TLS lewat libnx |
+| 14 | Menu utama, layar loading, update | Menu dan ikon tombol tampil di konsol (run13). Selesai di PC: Settings empat halaman, unduhan dari server tiruan (berhasil, versi sama, file rusak ditolak), jawaban GitHub untuk repo private. **Belum diuji di konsol**: penggantian NRO (`plat_install`) dan TLS lewat libnx |
 | 13 | Dua pemain (layar terbagi) | Jalan di PC: bergabung, memilih perwira, bertarung, kamera masing-masing. Gambar pemain 2 dulu salah karena `SetTransform` diabaikan (`in_viewport` di `gpu.h`). Biaya CPU per frame sama dengan satu pemain; belum diukur di konsol |
 
 ## Setelah run10 dan run11
@@ -34,11 +34,32 @@ Semua teruji di PC, **belum dikonfirmasi di konsol**:
 - OPTIONS tidak tersimpan: game hanya menyimpannya lewat SAVE/LOAD. Sekarang ada `save/options.dat` (`patches.cpp`).
 - Tekstur aneh antara briefing dan movie: tekstur baru yang belum diisi menampilkan isi memori GPU lama. Sekarang diisi hitam (`upload` di `deko_gpu.cpp`).
 
+## Setelah run12 dan run13
+
+Teruji di PC, **belum dikonfirmasi di konsol**:
+
+- Layar pemain 2 hitam: kotak yang menempelkan separuh bawah memakai deklarasi POSITION, sedangkan shader bawaan `deko_gpu.cpp` hanya membaca POSITIONT, sehingga keempat sudutnya jatuh di titik nol. `attributes()` sekarang menerima keduanya.
+- Musik menu utama bisu: keluaran audio baru dibuka saat game memanggil DirectSound. Sekarang dibuka sebelum musik mulai.
+- DYNAMIC LIGHTING terkunci: game mematikan opsi itu selama ANTI-ALIASING menyala. Tujuh lompatan di menu diganti (`InstallFreeLighting` di `runtime/mod/support.cpp`). Biaya GPU-nya di konsol belum diukur.
+- Hu Lao Gate turun ke 53 fps (run13, semua setelan tertinggi, CHARACTERS MANY): dibatasi CPU, bukan GPU. Thread game 15,2 ms ditambah 3,4 ms menunggu pekerja animasi. Penulis kotak antarmuka (`627500`, `6272a0`, `5662a0`, sekitar 2 ms) dan pembuka kompresi (`520e80`) sekarang ditulis tangan di `native.h`; dua loop efek tidak lagi memakai barrier (`NOSYNC`).
+- Fitur mod: Aura Renbu, api energi, berubah wujud, 16 set senjata, dan cheats, lewat Settings dan menu + dan -. Serangan segitiga Orochi (`test_orochi`) ikut terpasang.
+- Opsi gambar dari mod, ditulis ulang di host (`detail.cpp`, `post.h`): FXAA/SMAA, penajam movie, sudut kamera, jarak pandang, detail prajurit, jarak kabut, bayangan tajam dan stabil. Semua mati di bawaan. Diuji satu per satu di Hu Lao Gate, diubah di tengah pertempuran, dan semuanya sekaligus dengan dua pemain: tanpa crash. Jarak pandang terjauh bersama kabut 3x dan detail prajurit menaikkan draw call dari sekitar 490 ke 1000 per frame. Cadangan tempat perwira dari `crowd_detail` tidak diambil.
+- Challenges bisa dinyalakan (mythic dan kuda raja terpasang); menyelesaikan satu tantangan sampai hadiahnya keluar belum diuji.
+- Menu dalam empat bahasa (`lang.cpp`). Teks game sendiri tetap Inggris.
+
 ## Mod
 
 Fitur DLL mod ikut diterjemahkan ke kode native. 29 file sumbernya dikompilasi menjadi modul x86 kecil di alamat tetap `0xC00000` (`tools/mod/`, `runtime/mod/`), lalu dua putaran: (1) game asli + modul diterjemahkan dan bagian awal modul dijalankan sekali di PC, yang mencatat setiap perubahan kodenya (`build/mod/snapshot.txt`); (2) perubahan itu dipasang ke image EXE sebelum diterjemahkan, sehingga hook mod menjadi bagian dari fungsi game tanpa biaya tambahan. Saat game mulai, `overhaul.cpp` menjalankan awal modul lagi (tabel data) dan mencocokkan hash perubahan kodenya; kalau berbeda, folder `mods` tidak lengkap dan game berhenti dengan pesan. Fitur khusus PC (menu ImGui, HDR, SMAA, SDL) tidak ikut.
 
 Penggantian file `mods/` (loose files, 9,6 GB, 7,9 GB di antaranya movie) ditangani langsung di lapisan file runtime.
+
+### Fitur mod yang belum ada
+
+| Fitur | Di mod | Catatan |
+|---|---|---|
+| Suara Jepang, tekstur HD | `voice_language`, `texture_replace` | Filenya tidak ada di folder mod user; tekstur HD 9,3 GB, terlalu besar untuk memori Switch |
+
+Tidak relevan di Switch: HDR, ultrawide, mode jendela, battle di atas 60 fps, dukungan pad SDL, tab ReShade. Editor save dan impor save PS2 adalah alat launcher di PC.
 
 ## Profil grafis Switch (awal, disetel setelah profiling)
 

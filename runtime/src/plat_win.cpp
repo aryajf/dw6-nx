@@ -26,22 +26,23 @@ void backtrace_log() {                     // host return addresses; tools/symbo
   for (u16 i = 0; i < n; ++i) if ((u64)p[i] - b < 0x10000000) { char x[20]; snprintf(x, sizeof x, " %llx", (unsigned long long)((u64)p[i] - b)); t += x; }
   host_log("  host backtrace:%s", t.c_str());
 }
-// Scripted pads (DW6_PAD2 for the second player): DW6_PAD="start@6000 a@8000+100 a@9000*1500": button@from_ms[+hold_ms][*repeat_every_ms]. LX-, LX+, LY-, LY+ push the stick.
+// Scripted pads (DW6_PAD2 for the second player): DW6_PAD="start@6000 a@8000+100 a@9000*1500": button@from_ms[+hold_ms][*repeat_every_ms]. lx-, lx+, ly-, ly+, rx-, ... push the sticks, name=value@ms changes a setting, lt and rt the triggers.
 static void read_pad(PadInput* p, u32 player) {
-  struct Key { u32 bit; float PadInput::*axis; float v; u64 at, hold, every; }; static std::vector<Key> all[2]; static bool ready[2]; static const u64 t0 = plat_ticks(); auto& keys = all[player & 1];
+  struct Key { u32 bit; float PadInput::*axis; float v; u64 at, hold, every; std::string set; }; static std::vector<Key> all[2]; static bool ready[2]; static const u64 t0 = plat_ticks(); auto& keys = all[player & 1];
   if (!ready[player & 1]) {
     ready[player & 1] = true; const char* e = getenv(player ? "DW6_PAD2" : "DW6_PAD"); std::string s = e ? e : ""; size_t i = 0;
     static const char* const n[] = {"a", "b", "x", "y", "lb", "rb", "back", "start", "ls", "rs", "up", "down", "left", "right"};
     while (i < s.size()) {
       size_t j = s.find(' ', i); if (j == std::string::npos) j = s.size(); std::string w = s.substr(i, j - i); i = j + 1; size_t q = w.find('@'); if (q == std::string::npos) continue;
-      std::string b = w.substr(0, q); Key k{0, nullptr, 0, strtoull(w.c_str() + q + 1, nullptr, 10), 100, 0};
+      std::string b = w.substr(0, q); Key k{0, nullptr, 0, strtoull(w.c_str() + q + 1, nullptr, 10), 100, 0, b.find('=') == std::string::npos ? "" : b};
       if (size_t m = w.find('+', q); m != std::string::npos) k.hold = strtoull(w.c_str() + m + 1, nullptr, 10);
       if (size_t m = w.find('*', q); m != std::string::npos) k.every = strtoull(w.c_str() + m + 1, nullptr, 10);
       for (u32 x = 0; x < 14; ++x) if (b == n[x]) k.bit = 1u << x;
-      if (b == "lx-" || b == "lx+") k.axis = &PadInput::lx; if (b == "ly-" || b == "ly+") k.axis = &PadInput::ly; if (b == "rx-" || b == "rx+") k.axis = &PadInput::rx; if (b == "ry-" || b == "ry+") k.axis = &PadInput::ry; k.v = b.back() == '-' ? -1.f : 1.f; keys.push_back(k);
+      if (b == "lx-" || b == "lx+") k.axis = &PadInput::lx; if (b == "ly-" || b == "ly+") k.axis = &PadInput::ly; if (b == "rx-" || b == "rx+") k.axis = &PadInput::rx; if (b == "ry-" || b == "ry+") k.axis = &PadInput::ry; if (b == "lt") k.axis = &PadInput::lt; if (b == "rt") k.axis = &PadInput::rt; k.v = b.back() == '-' ? -1.f : 1.f; keys.push_back(k);
     }
   }
   u64 t = (plat_ticks() - t0) * 1000 / plat_tick_rate();
+  for (auto& k : keys) if (!k.set.empty() && t >= k.at) { size_t e = k.set.find('='); config_set(k.set.substr(0, e).c_str(), atoi(k.set.c_str() + e + 1)); host_log("test: %s", k.set.c_str()); k.set.clear(); }
   for (auto& k : keys) if (t >= k.at && (k.every ? (t - k.at) % k.every : t - k.at) < k.hold) { p->buttons |= k.bit; if (k.axis) p->*k.axis = k.v; }
 }
 void plat_rumble(float, u32, u32) {}
@@ -103,6 +104,7 @@ static DWORD WINAPI profiler(void* main_thread) {
   }
 }
 static DWORD WINAPI watchdog(void* p) { Sleep((DWORD)(size_t)p * 1000); if (getenv("DW6_STACK")) { trace_dump(); stack_dump_all(); } host_log("test time is over"); plat_exit(0); }
+std::string plat_self() { const char* f = getenv("DW6_SELF"); return f ? f : ""; }   // to try the updater
 int main(int argc, char** argv) {
   if (argc > 1) g_root = std::string(argv[1]) + "/";
   if (argc > 3) g_write = std::string(argv[3]) + "/";

@@ -299,7 +299,8 @@ struct Deko : Gpu {
       {DkVtxAttribSize_10_10_10_2, DkVtxAttribType_Uscaled}, {DkVtxAttribSize_10_10_10_2, DkVtxAttribType_Snorm}, {DkVtxAttribSize_2x16, DkVtxAttribType_Float}, {DkVtxAttribSize_4x16, DkVtxAttribType_Float}};
     for (auto& in : vs->inputs) if (in.second < 16) {
       na = std::max(na, in.second + 1);
-      for (size_t k = 0; k + 1 < s.decl->code.size(); k += 2) { u32 a = s.decl->code[k], b = s.decl->code[k + 1]; if ((a & 0xFFFF) == 0xFF) break; if (((b >> 16 & 0xFF) | (b >> 24) << 8) != in.first || (b & 0xFF) > 16) continue;
+      for (size_t k = 0; k + 1 < s.decl->code.size(); k += 2) { u32 a = s.decl->code[k], b = s.decl->code[k + 1]; if ((a & 0xFFFF) == 0xFF) break; u32 use = (b >> 16 & 0xFF) | (b >> 24) << 8; if (vs == &builtin[0] && !use) use = 9;   // see in_viewport(): the lower half of the split screen has ordinary positions
+        if (use != in.first || (b & 0xFF) > 16) continue;
         auto& x = at2[in.second]; x.isFixed = 0; x.bufferId = a & 0xFFFF; x.offset = a >> 16; x.size = ty[b & 0xFF].s; x.type = ty[b & 0xFF].t; x.isBgra = (b & 0xFF) == 4; break; }
     }
     dkCmdBufBindVtxAttribState(c, at2, na);
@@ -334,6 +335,7 @@ struct Deko : Gpu {
       if (!d.up_vertices && !(s.ib->usage & 0x200)) { Buf* b = buffer(s.ib); if (!b) return; ia = buf.gpu(b->slot) + d.start * sz; } else if (d.up_vertices) { Ring g = ring(d.vertices * sz); memcpy(g.cpu, g_mem + src, d.vertices * sz); ia = g.gpu; } else ia = dynamic(s.ib, d.start * sz, d.vertices * sz);
       xf = sz == 4 ? DkIdxFormat_Uint32 : DkIdxFormat_Uint16;
     }
+    post_sizes(s, -63.0f / 64 / (float)s.viewport[2], 63.0f / 64 / (float)s.viewport[3]);
     if (last_vsc != s.vs_rev || last_vsn < vs->consts) { u32 n = std::max(vs->consts, 4u) * 16; Ring g = ring(n); memcpy(g.cpu, s.vsf, n); vsc = {g.gpu, align(n, 256)}; last_vsc = s.vs_rev; last_vsn = vs->consts; }
     if (last_psc != s.ps_rev || last_psn < ps->consts) { u32 n = std::min(std::max(ps->consts, 4u), 224u) * 16; Ring g = ring(n); memcpy(g.cpu, s.psf, n); psc = {g.gpu, align(n, 256)}; last_psc = s.ps_rev; last_psn = ps->consts; }
     bool local = in_viewport(s); if (u32 k[5] = {local ? 0 : s.viewport[0], local ? 0 : s.viewport[1], s.viewport[2], s.viewport[3], s.vsb}; !vx_at || memcmp(k, vx_key, sizeof k)) {

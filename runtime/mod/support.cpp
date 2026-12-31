@@ -19,6 +19,8 @@
 #include "game/ps2content.h"
 #include "game/slot42.h"
 #include "game/slot42_voice.h"
+#include "gfx/aura_glow.h"
+#include "gfx/scene_msaa.h"
 
 extern "C" {
 #define HOST(r) __declspec(dllimport) r __stdcall
@@ -64,12 +66,16 @@ DW6OV_Settings g_settings;
 const std::wstring& GameDir() { static const std::wstring dir = L"C:\\DW6\\"; return dir; }
 DW6OV_Settings& Get() { return g_settings; }
 void Changed() { ++g_settings.generation; }
+void Live() {                               // can change at any time (OvlSettings)
+  auto& s = g_settings; s.renbu_aura = ModSetting("renbu_aura", 1); s.evolved_aura = ModSetting("evolved_aura", 1); s.transform = ModSetting("transform", 0);
+  s.challenges = ModSetting("challenges", 0); s.renbu_mode = ModSetting("renbu_hold", 1); s.musou_glow = ModSetting("musou_glow", 0); s.tome_aura = ModSetting("tome_aura", 1);
+}
 void Load() {                               // what changes the program's code is fixed; the rest comes from dw6-nx.ini
   auto& s = g_settings; s.struct_size = sizeof s;
   s.ps2_content = 3; s.ps2_maps = 2; s.ps2_roster = 1; s.extra_outfits = 1; s.music_menu = 1;
   s.menghuo = s.orochi = s.jiangwei = s.daqiao = s.orochix = s.daji = s.kiyomori = s.wukong = s.tadakatsu = s.keiji = 1;
-  s.outfit_unlock = ModSetting("outfit_unlock", 1); s.challenges = ModSetting("challenges", 0); s.renbu_mode = ModSetting("renbu_hold", 1); s.musou_glow = ModSetting("musou_glow", 0); s.tome_aura = ModSetting("tome_aura", 1);
-  s.evolved_aura = ModSetting("evolved_aura", 1); s.renbu_aura = 0; s.transform = 0; s.keep_life_bars = 1; s.fog_scale = s.draw_distance = s.render_scale = s.shadow_scale = s.fov_scale = 1;
+  Live(); s.outfit_unlock = ModSetting("outfit_unlock", 1);
+  s.transform = 3; s.keep_life_bars = 1; s.fog_scale = s.draw_distance = s.render_scale = s.shadow_scale = s.fov_scale = 1;
 }
 }  // namespace config
 namespace game {
@@ -88,18 +94,49 @@ int BattleScreenState(int* menu_mode) {     // controls.cpp of the mod
 }  // namespace game
 }  // namespace dw6
 
+// ---- what the energy flames (gfx/aura_glow.cpp) use of the mod's device code
+namespace dw6::gfx {
+long SetSamplerStateDirect(IDirect3DDevice9* dev, unsigned long sampler, unsigned long type, unsigned long value) { return dev->SetSamplerState(sampler, (D3DSAMPLERSTATETYPE)type, value); }
+namespace scene_msaa {
+constexpr uintptr_t kDevice = 0x0075C650;
+static void __declspec(naked) __fastcall ApplyTargets(uintptr_t) { __asm { mov eax, ecx
+ mov edx, 0x006251B0
+ jmp edx } }
+bool SyncEngine() {                         // the game collects draws and changes of the target: out with them
+  const uintptr_t k = *(const uintptr_t*)kDevice; if (!k || !*(const uint8_t*)(k + 0x92) || *(const uint8_t*)(k + 0xB4)) return false;
+  if (*(const uint32_t*)(k + 0xC0)) ((void(__fastcall*)(uintptr_t))0x00627CE0)(k);
+  if (*(const uint8_t*)(k + 0x91)) ApplyTargets(k);
+  return true;
+}
+IDirect3DDevice9* EngineDevice() { const uintptr_t k = *(const uintptr_t*)kDevice; return k ? *(IDirect3DDevice9* const*)(k + 0xF8) : nullptr; }
+bool EngineIsKnown() { return true; }
+}  // namespace scene_msaa
+namespace aura_glow { void Install(); extern int g_player; }
+}  // namespace dw6::gfx
+
 // ---- entry points for the runtime; the order of the features is the one of the mod's DllMain
 typedef void (*Ctor)();
 extern "C" Ctor __CTOR_LIST__[];
+// The game turns DYNAMIC LIGHTING off and locks its row while ANTI-ALIASING is on, because Direct3D 9 cannot smooth the pictures its lighting is
+// made from. This program can (the scene itself is multisampled, not the screen), so both may be on: seven "jne" become "jmp".
+static void InstallFreeLighting() {
+  for (uintptr_t at : {0x5C5011u, 0x5C5718u, 0x5C668Fu, 0x5C6737u, 0x5C67F0u, 0x5C69F8u, 0x5C6B7Bu}) { const uint8_t jmp = 0xEB; ModPatch(reinterpret_cast<void*>(at), &jmp, 1); }
+}
 extern "C" __declspec(dllexport) void __cdecl OvlInit() {
   Ctor* p = __CTOR_LIST__ + 1; while (*p) ++p;
   while (--p > __CTOR_LIST__) (*p)();
   using namespace dw6::game; dw6::config::Load();
-  InstallRenbuMusou(); InstallPs2Roster(); InstallPs2WeaponNames(); InstallMovesets(); InstallVoiceBank(); InstallPs2Maps(2); InstallPs2Battles(2); InstallPs2Content(); InstallSlot42(); InstallOfficerTexts();
+  InstallRenbuAura(); InstallRenbuMusou(); InstallPs2Roster(); InstallPs2WeaponNames(); InstallMovesets(); InstallVoiceBank(); InstallPs2Maps(2); InstallPs2Battles(2); InstallPs2Content(); InstallSlot42(); InstallOfficerTexts();
   InstallMovesetSounds(InstallSetSounds); InstallBattleSound(); InstallPs2Hits(3); InstallExtraOutfits(); InstallEvolvedAura(); InstallKingHorses(); InstallMythicWeapons(); InstallChallenges(); InstallMusicMenu();
-  InstallEngineFixes(); InstallBattleMemory();
+  InstallTestOrochi(); InstallFreeLighting(); InstallEngineFixes(); InstallBattleMemory(); dw6::gfx::aura_glow::Install(); dw6::config::Live();
 }
-extern "C" __declspec(dllexport) void __cdecl OvlFrame() { dw6::game::ChallengesFrame(dw6::game::BattleScreenState(nullptr)); }
+extern "C" __declspec(dllexport) void __cdecl OvlFrame() {
+  dw6::game::ChallengesFrame(dw6::game::BattleScreenState(nullptr));
+  if (IDirect3DDevice9* dev = dw6::gfx::scene_msaa::EngineDevice()) dw6::gfx::aura_glow::OnPresent(dev);
+}
+extern "C" __declspec(dllexport) void __cdecl OvlSettings() { dw6::config::Live(); }
+extern "C" __declspec(dllexport) int* __cdecl OvlGlow() { return &dw6::gfx::aura_glow::g_player; }   // 0 or above: the draw that was just made belongs to a body with flames
+extern "C" __declspec(dllexport) void __cdecl OvlRepeat(IDirect3DDevice9* dev, uint32_t type, int base, uint32_t min, uint32_t num, uint32_t start, uint32_t count) { dw6::gfx::aura_glow::RepeatDraw(dev, (D3DPRIMITIVETYPE)type, base, min, num, start, count); }
 
 // ---- C++ library
 void* operator new(size_t n) { return ModAlloc(n); }
@@ -164,6 +201,8 @@ unsigned long __cdecl strtoul(const char* s, char** end, int base) {
 int __cdecl atoi(const char* s) { return (int)strtoul(s, nullptr, 10); }
 int* __cdecl _errno() { static int e; return &e; }
 int __cdecl atexit(void(__cdecl*)()) { return 0; }
+double __cdecl pow(double x, double y) { double r = 1; for (int n = (int)y; n > 0; --n) r *= x; return r; }   // the module only squares and takes the fourth power
+float __cdecl fmodf(float x, float y) { return x - (float)(int)(x / y) * y; }
 float __cdecl sinf(float x) { __asm { fld x
  fsin
  fstp x } return x; }

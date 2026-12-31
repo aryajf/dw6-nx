@@ -178,6 +178,7 @@ struct D9 : NullGpu {
     if (!s.vs && s.decl && !in_viewport(s) && s.rt[0] && Scale::x(s.rt[0]) < 1) d->SetRenderState(D3DRS_LIGHTING, rs[137] = 0);   // see `plain` above
     for (u32 i = 0; i < 16; ++i) { if (s.tex[i] && s.tex[i]->ms_dirty && s.tex[i] != ms_owner(s.rt[0])) resolve(s.tex[i]); d->SetTexture(i, s.tex[i] ? texture(s.tex[i]) : nullptr); for (u32 k = 1; k < 14; ++k) { u32 v = s.tex[i] && s.tex[i]->gw && (k == 5 || k == 6) ? 2 : s.samp[i][k]; if (fresh || samp[i][k] != v) d->SetSamplerState(i, (D3DSAMPLERSTATETYPE)k, samp[i][k] = v); } }
     if (!s.ps) for (u32 i = 0; i < 8; ++i) for (u32 k = 1; k < 33; ++k) if (tss[i][k] != s.tss[i][k]) d->SetTextureStageState(i, (D3DTEXTURESTAGESTATETYPE)k, tss[i][k] = s.tss[i][k]);
+    if (s.ps && s.ps->sized) post_sizes(s, -1 / ((float)s.viewport[2] * Scale::x(s.rt[0])), 1 / ((float)s.viewport[3] * Scale::y(s.rt[0])));
     fresh = false; d->SetVertexShaderConstantF(0, s.vsf[0], 256); d->SetPixelShaderConstantF(0, s.psf[0], 224); BOOL vb[16], pb[16]; for (u32 i = 0; i < 16; ++i) { vb[i] = s.vsb >> i & 1; pb[i] = s.psb >> i & 1; } d->SetVertexShaderConstantB(0, vb, 16); d->SetPixelShaderConstantB(0, pb, 16);
     if (s.ps) for (auto [i, f] : loops[s.ps->gpu]) { int v[4]; for (u32 k = 0; k < 4; ++k) v[k] = (int)s.psf[f][k]; d->SetPixelShaderConstantI(i, v, 1); }
     if (x.up_vertices) {

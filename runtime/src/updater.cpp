@@ -57,6 +57,12 @@ bool newer(const std::string& a, const std::string& b) {   // 1.10 > 1.9 > 1.0 =
   for (int i = 0; i < 4; ++i) { long p = strtol(x, (char**)&x, 10), q = strtol(y, (char**)&y, 10); if (p != q) return p > q; if (*x == '.') ++x; if (*y == '.') ++y; }
   return false;
 }
+std::string file_sha256(const std::string& path) {
+  FILE* f = path.empty() ? nullptr : fopen(path.c_str(), "rb"); if (!f) return "";
+  AVSHA* s = av_sha_alloc(); av_sha_init(s, 256); std::vector<u8> b(1 << 18); for (size_t n; (n = fread(b.data(), 1, b.size(), f));) av_sha_update(s, b.data(), n);
+  u8 h[32]; char hex[65]; av_sha_final(s, h); av_free(s); fclose(f); for (int i = 0; i < 32; ++i) snprintf(hex + 2 * i, 3, "%02x", h[i]);
+  return hex;
+}
 void check(void*) {
   std::string j, why; const char* api = "https://api.github.com";
 #ifndef __SWITCH__
@@ -67,10 +73,13 @@ void check(void*) {
     std::string tag = value(j, "tag_name", 0); if (!tag.empty() && tag[0] == 'v') tag.erase(0, 1);
     size_t p = 0, at = 0; for (std::string n; (n = value(j, "name", p, &at)) != kFile && !n.empty();) p = at + 6;
     bool found = value(j, "name", p) == kFile; size_t u = found ? j.rfind("/releases/assets/", at) : std::string::npos;
+    // The file of a release can be replaced without a new version: then its checksum is not the one of the running program.
+    std::string sum = found ? value(j, "digest", at) : "", own = sum.compare(0, 7, "sha256:") == 0 && !newer(tag, DW6_VERSION) && !newer(DW6_VERSION, tag) ? file_sha256(plat_self()) : "";
+    bool rebuilt = !own.empty() && sum.substr(7) != own;
     if (tag.empty() || u == std::string::npos) set(Update::Failed, "The newest release has no " + std::string(kFile) + ".");
     else {
       size_t q = j.rfind('"', u); std::lock_guard l(g_m); g_url = j.substr(q + 1, j.find('"', u) - q - 1); g_digest = value(j, "digest", at); g_now.tag = tag; g_now.total = strtoull(value(j, "size", at).c_str(), nullptr, 10); g_now.done = 0; g_now.text.clear();
-      g_now.state = newer(tag, DW6_VERSION) ? Update::Newer : Update::Latest; host_log("update: newest release %s, %llu bytes, installed %s", tag.c_str(), (unsigned long long)g_now.total, DW6_VERSION);
+      g_now.rebuilt = rebuilt; g_now.state = rebuilt || newer(tag, DW6_VERSION) ? Update::Newer : Update::Latest; host_log("update: newest release %s, %llu bytes, installed %s%s", tag.c_str(), (unsigned long long)g_now.total, DW6_VERSION, rebuilt ? " (another build)" : "");
     }
   } else if (s < 0) set(Update::Failed, why);
   else if (s == 401 || s == 404) set(Update::Failed, token().empty() ? "No release can be seen. The GitHub repository is private:\nmake a token that may only read it, and put it into\nswitch/dw6-nx/github_token.txt on the SD card." : "GitHub does not accept the token in github_token.txt\nfor this repository, or there is no release yet.");

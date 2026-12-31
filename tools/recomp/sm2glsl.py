@@ -177,6 +177,8 @@ class Shader:
 
 def build(item):
     data, out = item; h = fnv(data); tok = struct.unpack("<%dI" % (len(data) // 4), data)
+    done = os.path.join(out, h + ".dksh")
+    if os.path.exists(done) and os.path.getsize(done) and os.path.getmtime(done) > os.path.getmtime(__file__): return h, None
     try: sh = Shader(tok); text = sh.translate()
     except Exception as e: return h, "translate: %s %s" % (type(e).__name__, e)
     g = os.path.join(out, h + ".glsl"); open(g, "w").write(text)

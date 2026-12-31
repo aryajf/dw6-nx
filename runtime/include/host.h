@@ -88,6 +88,13 @@ struct IdleTimer { u64 t = plat_ticks(); ~IdleTimer() { t_idle += plat_ticks() -
 
 int config_int(const char* name);          // dw6-nx.ini, patches.cpp
 void config_set(const char* name, int value); void config_save();
+void detail_frame();                        // detail.cpp
+u32 config_revision();                     // changes with every config_set
 void overhaul_frame();                     // overhaul.cpp: once per frame, on the game's thread
+void overhaul_repeat(u32 device, u32 type, i32 base, u32 min, u32 num, u32 start, u32 count);   // after a draw, see runtime/mod/support.cpp
+void cheats_frame();                       // patches.cpp
+struct WeaponSet { const char *key, *set, *officer, *weapon; };   // the setting set_<folder below mods/movesets>, the folder in it, and the names for the menu
+inline constexpr WeaponSet kWeaponSets[] = {
+  {"set_lubu", "halberd", "Lu Bu", "Halberd"}, {"set_guanping", "greatsword", "Guan Ping", "Great Sword"}, {"set_weiyan", "voulge", "Wei Yan", "Double Voulge"}, {"set_xiahoudun", "podao", "Xiahou Dun", "Podao"}, {"set_dianwei", "axe", "Dian Wei", "Axe"}, {"set_luxun", "twinswords", "Lu Xun", "Twin Swords"}, {"set_sunce", "tonfa", "Sun Ce", "Tonfas"}, {"set_huangzhong", "bow", "Huang Zhong", "Bow"}, {"set_xiahouyuan", "bowrod", "Xiahou Yuan", "Bow and Rod"}, {"set_dongzhuo", "bomb", "Dong Zhuo", "Bombs"}, {"set_sunshangxiang", "wheels", "Sun Shang Xiang", "Wheels"}, {"set_taishici", "rods", "Taishi Ci", "Twin Rods"}, {"set_lingtong", "nunchaku", "Ling Tong", "Nunchaku"}, {"set_zhenji", "flute", "Zhen Ji", "Flute"}, {"set_zhoutai", "curvedsword", "Zhou Tai", "Curved Sword"}, {"set_daqiao", "staff", "Da Qiao", "Staff"}};
 bool load_image(const std::string& path);
 void run_game();

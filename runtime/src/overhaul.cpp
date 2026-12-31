@@ -21,7 +21,7 @@ extern const u32 g_module_size, g_patch_hash; struct ModSlot { u32 at, value; };
 
 namespace {
 constexpr u32 kModule = 0x00C00000, kText0 = 0x401000, kText1 = 0x6E3000;
-u32 g_init = 0, g_frame = 0, g_hash = 2166136261u; bool g_started = false; FILE* g_snap = nullptr;
+u32 g_init = 0, g_frame = 0, g_settings = 0, g_repeat = 0, g_glow = 0, g_hash = 2166136261u; bool g_started = false; FILE* g_snap = nullptr;
 struct Open { FILE* f; u32 size; }; std::map<u32, Open> g_open; u32 g_next = 1; std::mutex g_files; std::recursive_mutex g_locks[64];
 std::string wide(u32 p) {                   // UTF-16 to UTF-8
   std::string s; for (u32 c; (c = rd<u16>(p)); p += 2) { if (c < 0x80) s += (char)c; else if (c < 0x800) { s += (char)(0xC0 | c >> 6); s += (char)(0x80 | (c & 63)); } else { s += (char)(0xE0 | c >> 12); s += (char)(0x80 | (c >> 6 & 63)); s += (char)(0x80 | (c & 63)); } } return s;
@@ -33,7 +33,8 @@ void note(const char* kind, u32 a, u32 b, u32 c, const u8* data, u32 n) { if (!g
 // ---- what the module calls
 API(ModPatch, 3) {
   u32 at = a(0), n = a(2); const u8* from = g_mem + a(1);
-  if (at + n > kText0 && at < kText1) {     // code
+  if (at == 0x51F9E3 || at == 0x51E2A7) {}  // numbers that the translated code reads here (LIVE in emit.py)
+  else if (at + n > kText0 && at < kText1) { // code
     if (!g_started) { mix((const u8*)&at, 4); mix(from, n); note("patch", at, 0, 0, from, n); }
     else if (memcmp(g_mem + at, from, n)) { static u32 told = 0; if (told++ < 40) host_log("overhaul: the code at %x was to be changed while the game runs (%u bytes)", at, n); }
   }
@@ -94,7 +95,9 @@ API(GetFileAttributesExW, 3) { struct stat s; if (stat(file_path(wide(a(0))).c_s
 API(MoveFileExW, 3) { std::string p = file_path(wide(a(0))), q = file_path(wide(a(1))); if (a(2) & 1) remove(q.c_str()); if (rename(p.c_str(), q.c_str())) { host_log("overhaul: cannot rename %s", p.c_str()); cur_thread()->last_error = 5; return 0; } return 1; }
 API(SHGetFolderPathW, 5) { const char* s = "C:\\SAVE"; for (u32 i = 0; i <= 7; ++i) wr<u16>(a(4) + 2 * i, (u16)s[i]); return 0; }
 API(GetPrivateProfileIntW, 4) { return a(2); }
-API(GetPrivateProfileSectionW, 4) { if (a(2) >= 2) wr<u32>(a(1), 0); return 0; }
+API(GetPrivateProfileSectionW, 4) {          // [Movesets]: officer=set for each weapon set that is on
+  std::string s; for (auto& k : kWeaponSets) if (config_int(k.key)) (s += std::string(k.key + 4) + "=" + k.set) += '\0'; if (s.empty()) s += '\0'; s += '\0'; if (s.size() > a(2)) return 0;
+  for (u32 i = 0; i < s.size(); ++i) wr<u16>(a(1) + 2 * i, (u8)s[i]); return (u32)s.size() - 1; }
 API(GetTickCount64, 0) { u64 t = plat_ticks() * 1000 / plat_tick_rate(); a.c->edx = (u32)(t >> 32); return (u32)t; }
 API(IsBadStringPtrA, 2) { return a(0) < 0x10000 || a(0) >= kGuestSize - 0x1000; }
 API(FlushInstructionCache, 3) { return 1; }
@@ -111,14 +114,19 @@ bool overhaul_start() {                     // on the game's main thread, before
     wr<u32>(kModule + rd<u32>(im + 16) + k, h);
   }
   u32 ex = kModule + u(pe + 24 + 96), names = kModule + rd<u32>(ex + 32), ords = kModule + rd<u32>(ex + 36), addr = kModule + rd<u32>(ex + 28);
-  for (u32 i = 0; i < rd<u32>(ex + 24); ++i) { std::string s = guest_str(kModule + rd<u32>(names + 4 * i)); u32 at = kModule + rd<u32>(addr + 4 * rd<u16>(ords + 2 * i)); if (s == "OvlInit") g_init = at; if (s == "OvlFrame") g_frame = at; }
+  for (u32 i = 0; i < rd<u32>(ex + 24); ++i) { std::string s = guest_str(kModule + rd<u32>(names + 4 * i)); u32 at = kModule + rd<u32>(addr + 4 * rd<u16>(ords + 2 * i)); if (s == "OvlInit") g_init = at; if (s == "OvlFrame") g_frame = at; if (s == "OvlSettings") g_settings = at; if (s == "OvlRepeat") g_repeat = at; if (s == "OvlGlow") g_glow = at; }
   if (const char* e = getenv("DW6_SNAP")) g_snap = fopen(e, "w");
   u64 t = plat_ticks(); guest_call(g_init, {}); g_started = true; host_log("overhaul: started in %llu ms, code %08x", (unsigned long long)((plat_ticks() - t) * 1000 / plat_tick_rate()), g_hash);
+  if (g_glow) g_glow = guest_call(g_glow, {});
   if (g_snap) { note("module", kModule, 0, 0, g_mem + kModule, u(pe + 24 + 56)); fprintf(g_snap, "hash %x 0 0 \n", g_hash); fclose(g_snap); host_log("overhaul: snapshot written"); plat_exit(0); }
   if (g_hash != g_patch_hash) { host_log("overhaul: the folder mods does not have the files this program was made for (code %08x, expected %08x)", g_hash, g_patch_hash); return false; }
   return true;
 }
+void overhaul_repeat(u32 dev, u32 type, i32 base, u32 min, u32 num, u32 start, u32 count) {   // after each draw of the game
+  if (g_glow && (i32)rd<u32>(g_glow) >= 0) guest_call(g_repeat, {dev, type, (u32)base, min, num, start, count});
+}
 void overhaul_frame() {
+  static u32 seen = 0; if (u32 r = config_revision(); g_settings && r != seen) { seen = r; guest_call(g_settings, {}); }
   if (g_frame) guest_call(g_frame, {});
   static u32 n = 0; if (n++ % 600 == 0) for (u32 i = 0; i < g_module_slot_count; ++i) if (auto& s = g_module_slots[i]; rd<u32>(s.at) != s.value) { static u32 told = 0; if (told++ < 40) host_log("overhaul: the pointer at %x is %x now, translated as %x", s.at, rd<u32>(s.at), s.value); }
 }

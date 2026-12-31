@@ -39,16 +39,17 @@ def closure(em, va, limit=25):
 
 
 # Arguments for the functions in NATIVE (emit.py): p pointer, i small index, n small count, t time; the first letter is ecx.
-LAYOUT = {0x408BA0: "-pp", 0x411040: "-ppp", 0x48E910: "-pp", 0x48E9F0: "-pp", 0x4ECB00: "-pppp", 0x669A90: "-pnpt", 0x669B40: "pit"}
+LAYOUT = {0x408BA0: "-pp", 0x411040: "-ppp", 0x48E910: "-pp", 0x48E9F0: "-pp", 0x4ECB00: "-pppp", 0x669A90: "-pnpt", 0x669B40: "pit",
+          0x520E80: "p", 0x627500: "-ppzcccc", 0x6272A0: "-pcz", 0x5662A0: "-pcz"}
 NATIVE_TEST = "NATIVE_TEST" in os.environ
-LEFTOVER = {0x408BA0: ("eax", "ecx", "edx"), 0x669A90: ("eax",), 0x669B40: ("edx",)}     # registers with a meaningless rest of the original's work
+LEFTOVER = {0x408BA0: ("eax", "ecx", "edx"), 0x669A90: ("eax",), 0x669B40: ("edx",), 0x520E80: ("edx",)}     # registers with a meaningless rest of the original's work
 
 
 def native_setup(va, rnd, stack, scratch, init):
     """Sensible arguments and data instead of random words. Returns stack, scratch and the settings pointer for 0x75C600."""
     f = lambda: struct.pack("<f", rnd.choice((0, 1, -1, .5)) if rnd.random() < .2 else rnd.uniform(-2, 2))
     scratch = bytearray(b"".join(f() for _ in range(4096)) * (len(scratch) // 16384)); stack = bytearray(stack); spots = rnd.sample(range(0x4000, 0xC000, 0x800), 6); P = lambda: SCRATCH + spots.pop() + rnd.randrange(0, 0x100, 16); n = rnd.randrange(1, 12); at = lambda p: p - SCRATCH
-    args = [P() if k == "p" else n if k == "n" else rnd.randrange(3) if k == "i" else struct.unpack("<I", struct.pack("<f", rnd.uniform(-.5, 6)))[0] if k == "t" else init[1] for k in LAYOUT[va]]
+    args = [P() if k == "p" else n if k == "n" else rnd.randrange(3) if k == "i" else struct.unpack("<I", struct.pack("<f", rnd.uniform(-.5, 6)))[0] if k == "t" else rnd.getrandbits(32) if k == "c" else struct.unpack("<I", f())[0] if k == "z" else init[1] for k in LAYOUT[va]]
     if va in (0x411040, 0x48E9F0, 0x48E910) and rnd.random() < .4: args[1] = args[2]            # in place
     keys = struct.pack("<16f", *sorted(rnd.uniform(0, 6) for _ in range(16)))
     if va == 0x669A90: args[1] = SCRATCH + 0x3000; scratch[at(args[3]):at(args[3]) + 64] = keys
@@ -57,6 +58,20 @@ def native_setup(va, rnd, stack, scratch, init):
         lst = at(args[2]); arr = 0x2000; scratch[lst + 8:lst + 12] = struct.pack("<I", n); scratch[lst + 16:lst + 20] = struct.pack("<I", SCRATCH + arr); scratch[0x1000 + 0xE4:0x1000 + 0xE8] = struct.pack("<I", rnd.randrange(5))
         for k in range(n): e = 0xD000 + 64 * k; scratch[arr + 4 * k:arr + 4 * k + 4] = struct.pack("<I", SCRATCH + e); scratch[e + 10:e + 12] = struct.pack("<H", rnd.getrandbits(16))
         scratch[at(args[1]) + 0x150:at(args[1]) + 0x154] = struct.pack("<I", rnd.getrandbits(32))
+    if va in (0x627500, 0x6272A0, 0x5662A0):                                                   # a batch with some boxes in it, sometimes full
+        b = SCRATCH + 0x1800; a = at(b); vb, ib = SCRATCH + 0xE000, SCRATCH + 0xF000; have = 4 * rnd.randrange(0, 8); init[6] = b
+        for o, v in ((0x9C, have // 2), (0xA0, 4 * rnd.randrange(0, 200)), (0xA4, have), (0xAC, have // 4 * 6), (0xB0, 4), (0xC0, vb + 28 * have), (0xC4, ib + 3 * have)): scratch[a + o:a + o + 4] = struct.pack("<I", v)
+        if va == 0x5662A0: args[1] = b; init[7] = P()
+        if va != 0x627500: init[0] = P()
+        scratch[0x1000 + 0xD0:0x1000 + 0xD4] = struct.pack("<I", rnd.randrange(12))
+    if va == 0x520E80:
+        init[0] = P(); z = bytearray(rnd.randbytes(16)); size = 0
+        for _ in range(rnd.randrange(1, 30)):
+            k = rnd.randrange(3) if size > 40 else 0; m = rnd.randrange(1, 64)
+            if k == 0: z += bytes([m]) + rnd.randbytes(m); size += m
+            elif k == 1: z += bytes([0x40, rnd.randrange(40), rnd.randrange(256)]); size += z[-2] + 4
+            else: back = rnd.randrange(min(size, 2048)); q = rnd.randrange(16); z += bytes([0x80 | q << 3 | back >> 8, back & 255]); size += q + 3
+        scratch[at(init[0]):at(init[0]) + len(z) + 1] = z + b"\0"; args[0] = SCRATCH + 0xD000
     init[1] = args[0]; stack[0x8004:0x8004 + 4 * len(args) - 4] = struct.pack("<%dI" % (len(args) - 1), *args[1:])
     return bytes(stack), bytes(scratch), SCRATCH + 0x1000
 

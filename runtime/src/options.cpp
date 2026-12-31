@@ -1,0 +1,75 @@
+// See options.h.
+#include <algorithm>
+#include "options.h"
+
+namespace {
+constexpr const char* OnOff = "Off|On";
+const Row kGame[] = {
+  {"Overhaul Mod", "mods", "New officers, PS2 battles, outfits and horses of the DW6 Overhaul mod.", 0, 1, 1, OnOff},
+  {"Challenges", "challenges", "Special goals in battle that earn mythic weapons and the horses of the kings.", 0, 1, 1, OnOff, kBattle},
+  {"Movies", "movies", "Off skips every movie.", 0, 1, 1, OnOff},
+  {"60 fps Movies", "mod_movies", "The smoother movies of the mod, when they are in mods/movie.", 0, 1, 1, OnOff},
+  {"Movie Sharpness", "movie_sharpness", "Makes the movies crisper without halos around the edges.", 0, 2, 1, "Off|Light|Strong", kLive},
+  {"Rumble", "rumble", "Strength of the vibration.", 0, 100, 10, nullptr, kLive},
+  {"Invert Camera X", "invert_camera_x", "Turns the camera the other way when the stick goes left or right.", 0, 1, 1, OnOff, kLive},
+  {"Invert Camera Y", "invert_camera_y", "Turns the camera the other way when the stick goes up or down.", 0, 1, 1, OnOff, kLive},
+  {"Button Icons", "button_icons", "Buttons shown in the menus of the game. Use the ones on your controller.", 0, 3, 1, "Keyboard|Nintendo|PlayStation|Xbox", kLive},
+  {"Show FPS", "show_fps", "Frame rate and frame times in the corner.", 0, 1, 1, OnOff, kLive},
+};
+const Row kGraphics[] = {
+  {"Resolution", "resolution", "1080p is for the dock and costs much more GPU time.", 720, 1080, 360, "720p|1080p"},
+  {"Dynamic Resolution", "dynamic_resolution", "Draws the battle a little smaller while the GPU cannot keep up with 60 fps.", 0, 1, 1, OnOff},
+  {"Anti-Aliasing Quality", "msaa", "Used when Anti-Aliasing is on in the game's own options. 2x is lighter.", 2, 4, 2, "2x|4x"},
+  {"Edge Smoothing", "edge_smoothing", "Smooths jagged edges after drawing. FXAA is light, SMAA is sharper and costs more.", 0, 2, 1, "Off|FXAA|SMAA", kLive},
+  {"Draw Distance", "draw_distance", "Buildings, trees and ground stay detailed further away. One player. Costs CPU and GPU time.", 0, 2, 1, "Normal|Far|Very Far", kBattle},
+  {"Soldier Detail", "soldier_detail", "Soldiers keep their fine model and appear further away. One player. Costs CPU and GPU time.", 0, 2, 1, "Normal|High|Highest", kLive},
+  {"Fog Distance", "fog_reach", "Moves the end of the fog, so you see further into the battlefield.", 0, 3, 1, "Normal|1.5x|2x|3x", kBattle},
+  {"Shadow Sharpness", "shadow_size", "Finer edges of the shadows. Costs GPU time.", 0, 2, 1, "Normal|Sharp|Sharpest", kBattle},
+  {"Steady Shadows", "shadow_steady", "The edges of the shadows no longer flicker while the camera moves.", 0, 1, 1, OnOff, kLive},
+  {"Camera View", "camera_view", "How much of the battle the camera shows. A wider view draws more.", 0, 4, 1, "Near|Normal|Wide|Wider|Widest", kLive},
+};
+const Row kAuras[] = {
+  {"Renbu Aura", "renbu_aura", "The glow around your officer at Renbu rank 1 to 3.", 0, 1, 1, OnOff, kLive},
+  {"Evolved Aura", "evolved_aura", "Around officers in their evolved outfit, and Orochi. Flames cost some GPU time.", 0, 3, 1, "Off|Lightning|Flames|Both", kLive},
+  {"Change Form", "transform", "Your officer turns into the evolved outfit. Musou Button: the first press with a full gauge.", 0, 3, 1, "Off|In Musou|Musou, Tome|Musou Button", kBattle},
+  {"Full Musou Glow", "musou_glow", "A blue glow while the Musou gauge is full.", 0, 1, 1, OnOff, kLive},
+  {"Tome Aura", "tome_aura", "A red glow while a Tome is active.", 0, 1, 1, OnOff, kLive},
+  {"Hold Renbu Rank", "renbu_hold", "The Renbu gauge stays at the highest rank your officer has.", 0, 1, 1, OnOff, kLive},
+};
+const Row kCheats[] = {
+  {"Full Health", "cheat_health", "The life of the players stays full.", 0, 1, 1, OnOff, kLive},
+  {"Full Musou", "cheat_musou", "The Musou gauge is full again after every attack.", 0, 1, 1, OnOff, kLive},
+  {"Full Renbu", "cheat_renbu", "The Renbu gauge stays full.", 0, 1, 1, OnOff, kLive},
+  {"Attack Power", "cheat_attack", "Damage that the players deal.", 0, 3, 1, "Normal|2x|5x|One Hit", kLive},
+  {"No Time Limit", "cheat_time", "The 90 minutes of a battle do not run out.", 0, 1, 1, OnOff, kLive},
+  {"Unlock All Officers", "cheat_officers", "Officers stay unlocked in your save, also when this is off again.", 0, 1, 1, OnOff},
+};
+const Row kLanguage[] = {
+  {"English", "language", "Language of these menus. The game itself stays in English.", 0, 0, 0, nullptr, kLive}, {"Bahasa Indonesia", "language", "Language of these menus. The game itself stays in English.", 1, 0, 0, nullptr, kLive},
+  {"日本語", "language", "Language of these menus. The game itself stays in English.", 2, 0, 0, nullptr, kLive}, {"简体中文", "language", "Language of these menus. The game itself stays in English.", 3, 0, 0, nullptr, kLive},
+};
+const std::vector<Row>& weapons() {         // one row per officer, the first one for all of them
+  static std::vector<std::string> names; static const std::vector<Row> r = [] {
+    std::vector<Row> v{{"All Officers", "", "Weapons and moves of Dynasty Warriors 8. They change when the game starts.", 0, 1, 1, "Original|New"}}; names.reserve(std::size(kWeaponSets));
+    for (auto& w : kWeaponSets) { names.push_back(std::string("Original|") + w.weapon); v.push_back({w.officer, w.key, "Another weapon with its own moves, from Dynasty Warriors 8.", 0, 1, 1, names.back().c_str()}); }
+    return v; }();
+  return r;
+}
+int get(const Row& r) { if (*r.key) return config_int(r.key); for (auto& w : kWeaponSets) if (!config_int(w.key)) return 0; return 1; }
+void set(const Row& r, int v) { if (*r.key) config_set(r.key, v); else for (auto& w : kWeaponSets) config_set(w.key, v); }
+}  // namespace
+
+const std::vector<Tab>& option_tabs() {
+  static const std::vector<Tab> t = {{"Game", kGame, (int)std::size(kGame)}, {"Graphics", kGraphics, (int)std::size(kGraphics)}, {"Auras", kAuras, (int)std::size(kAuras)}, {"Weapons", weapons().data(), (int)weapons().size()}, {"Cheats", kCheats, (int)std::size(kCheats)}, {"Language", kLanguage, (int)std::size(kLanguage)}};
+  return t;
+}
+std::string option_value(const Row& r) {
+  int v = get(r); if (!r.step) return v == r.lo ? tr("Selected") : "";
+  if (!r.names) return std::to_string(v) + "%";
+  std::string n = r.names; for (int k = std::clamp((v - r.lo) / r.step, 0, (r.hi - r.lo) / r.step); k; --k) n = n.substr(n.find('|') + 1);
+  return tr(n.substr(0, n.find('|')));
+}
+void option_step(const Row& r, int d) {
+  if (!r.step) return set(r, r.lo);
+  int v = get(r), n = (r.hi - r.lo) / r.step + 1; set(r, r.names ? r.lo + ((std::clamp((v - r.lo) / r.step, 0, n - 1) + d + n) % n) * r.step : std::clamp(v + d * r.step, r.lo, r.hi));
+}

@@ -37,7 +37,9 @@ u32 addref(Args a) { LOCK; u32 n = rd<u32>(a(0) + 4) + 1; wr<u32>(a(0) + 4, n); 
 u32 nointerface(Args a) { wr<u32>(a(2), a(0)); addref(a); return OK; }
 u32 ok(Args) { return OK; }
 u32 zero(Args) { return 0; }
+void post_gone(D3dRes* r);
 void destroy(D3dRes* r) {
+  buttons_gone(r); post_gone(r);
   if (g_gpu) g_gpu->release(r);
   for (u32 c : r->children) if (D3dRes* k = res(c)) destroy(k);
   if (!r->parent) for (auto& l : r->levels) guest_free(l.mem);
@@ -73,7 +75,7 @@ u32 lock_level(D3dRes* r, u32 i, u32 out, u32 rect, u32 flags) {
   wr<u32>(out, l.pitch); wr<u32>(out + 4, l.mem + off); l.locked = !(flags & 0x10); if (l.locked) l.dirty = r->dirty = true;
   return OK;
 }
-u32 unlock_level(D3dRes* r, u32 i) { if (r && i < r->levels.size() && r->levels[i].locked) { r->levels[i].locked = false; r->levels[i].dirty = r->dirty = true; } return OK; }
+u32 unlock_level(D3dRes* r, u32 i) { if (r && i < r->levels.size() && r->levels[i].locked) { r->levels[i].locked = false; r->levels[i].dirty = r->dirty = true; if (!i) buttons_loaded(r); } return OK; }
 // A buffer changes between Lock and Unlock. It counts as changed at both ends: another thread may draw with it in between.
 void touch(D3dRes* r) {
   if (r->lock_hi <= r->lock_lo) return;
@@ -252,7 +254,20 @@ struct Haze {
   void frame() { end(); for (; runs < 8; ++runs) worth[runs] = false; runs = 0; }
   D3dRes* decl = nullptr; u32 full[6] = {};
 } g_haze;
-void draw(const D3dDraw& d) { ++g_draws; if (d.count) g_haze.draw(d); }
+// Everything but the targets, taken or put back.
+void keep_state(D3dState& k, bool back) {
+  if (!back) { k = S; return; }
+  const u32 *a = (const u32*)&k, *b = (const u32*)&S; constexpr u32 words = 256 + 20 * 16 + 8 * 34;   // rs, samp and tss
+  for (u32 i = 0; i < words; ++i) if (a[i] != b[i]) S.word(i);
+  memcpy((void*)&S, (const void*)&k, 4 * words);
+  for (u32 i = 0; i < 256; ++i) if (memcmp(S.vsf[i], k.vsf[i], 16)) put(false, i, k.vsf[i], 1);
+  for (u32 i = 0; i < 224; ++i) if (memcmp(S.psf[i], k.psf[i], 16)) put(true, i, k.psf[i], 1);
+  memcpy(S.tex, k.tex, sizeof S.tex); memcpy((void*)S.stream, (const void*)k.stream, sizeof S.stream); S.vs = k.vs; S.ps = k.ps; S.decl = k.decl; S.ib = k.ib; S.fvf = k.fvf;
+  S.tex_on = k.tex_on; S.stream_on = k.stream_on; S.freq_on = k.freq_on; S.vsb = k.vsb; S.psb = k.psb; memcpy(S.viewport, k.viewport, sizeof S.viewport); memcpy(S.scissor, k.scissor, sizeof S.scissor); ++S.rs_rev;
+}
+#include "post.h"
+void post_gone(D3dRes* r) { g_post.gone(r); }
+void draw(const D3dDraw& d) { ++g_draws; if (d.count && !g_post.draw(d)) g_haze.draw(d); }
 void defaults(u32 w, u32 h) {
   static u32 rev = 1; memset(&S, 0, sizeof S); S.delta.all = true; S.vs_rev = S.ps_rev = S.rs_rev = rev += 0x1000000; auto one = [](float f) { u32 u; memcpy(&u, &f, 4); return u; };
   static const u32 v[][2] = {{7, 1}, {8, 3}, {9, 2}, {14, 1}, {15, 0}, {16, 1}, {19, 2}, {20, 1}, {22, 3}, {23, 4}, {25, 8}, {53, 1}, {54, 1}, {55, 1}, {56, 8}, {58, ~0u}, {59, ~0u}, {60, ~0u}, {136, 1}, {137, 1}, {161, 1}, {162, ~0u}, {168, 15}, {171, 1}, {186, 1}, {187, 1}, {188, 1}, {189, 8}, {190, 15}, {191, 15}, {192, 15}, {193, ~0u}, {207, 2}, {208, 1}, {209, 1}};
@@ -273,6 +288,8 @@ void read_params(u32 p) {
 }
 
 std::vector<Method> device_methods();
+// State blocks: only the energy flames of the mod use them, one after the other, so one copy is enough. The targets do not belong to it.
+void state_block(bool back) { static D3dState k; static bool have = false; if (back && !have) return; keep_state(k, back); have = !back; }
 void open_gpu() { if (!g_gpu) { g_gpu = gpu_create(); if (config_int("render_thread")) g_gpu = gpu_async(g_gpu); } }
 void build_tables() {
   if (vt_tex) return;
@@ -295,7 +312,7 @@ void build_tables() {
   vt_decl = vtable("VertexDeclaration9", unk({getdev, {"GetDeclaration", 3, [](Args a) -> u32 { D3dRes* r = res(a(0)); if (a(1)) memcpy(g_mem + a(1), r->code.data(), r->code.size() * 4); wr<u32>(a(2), (u32)r->code.size() / 2); return OK; }}}));
   vt_sh = vtable("Shader9", unk({getdev, code}));
   vt_query = vtable("Query9", unk({getdev, {"GetType", 1, [](Args a) -> u32 { return res(a(0))->format; }}, {"GetDataSize", 1, [](Args) -> u32 { return 4; }}, {"Issue", 2, ok}, {"GetData", 4, [](Args a) -> u32 { if (a(1) && a(2) >= 4) wr<u32>(a(1), 1); return OK; }}}));
-  vt_state = vtable("StateBlock9", unk({getdev, {"Capture", 1, ok}, {"Apply", 1, ok}}));
+  vt_state = vtable("StateBlock9", unk({getdev, {"Capture", 1, [](Args) -> u32 { LOCK; state_block(false); return OK; }}, {"Apply", 1, [](Args) -> u32 { LOCK; state_block(true); return OK; }}}));
   auto desc = [](Args a) -> u32 { LOCK; Table* t = table(a(0)); u32 e; Const* c = find(t, a(1), &e); if (!c) return INVALID; u32 d[12] = {c->name_mem, c->set, c->reg, c->count, c->cls, c->type, c->rows, c->cols, c->elems, 0, c->count * 16, c->def}; memcpy(g_mem + a(2), d, 48); if (a(3)) wr<u32>(a(3), 1); return OK; };
   vt_ct = vtable("ConstantTable", unk({{"GetBufferPointer", 1, zero}, {"GetBufferSize", 1, zero},
       {"GetDesc", 2, [](Args a) -> u32 { Table* t = table(a(0)); wr<u32>(a(1), 0); wr<u32>(a(1) + 4, t->pixel ? 0xFFFF0200 : 0xFFFE0200); wr<u32>(a(1) + 8, (u32)t->c.size()); return OK; }}, {"GetConstantDesc", 4, desc},
@@ -351,7 +368,7 @@ void present() {
   if (u64 span = a - from; count && span * 2 >= plat_tick_rate()) { float t = (float)((double)span * 1000 / (double)plat_tick_rate() / count); show[0] = 1000 / t; show[1] = t; show[2] = (float)((double)busy * 1000 / (double)plat_tick_rate() / count); from = a; busy = count = 0; fresh = true; }
   g_haze.frame(); static u64 drawn = 0; if (launcher_loading()) { if (g_draws != drawn) launcher_done(); else launcher_frame(); } drawn = g_draws;
   if (!launcher_loading()) overlay_draw(g_gpu, g_back, show[0], show[1], show[2], fresh, [](u32 w, u32 h) { D3dRes* r = new_surface(w, h, 21, 0, 0); r->levels[0].mem = guest_alloc(r->levels[0].bytes); return r; });
-  overhaul_frame(); g_gpu->present(); reap(); plat_frame(); u64 b = plat_ticks();
+  cheats_frame(); overhaul_frame(); buttons_frame(); g_gpu->present(); reap(); plat_frame(); u64 b = plat_ticks();
   if (last) { sum += work; worst = std::max(worst, work); shown += b - a; } else t0 = a;
   last = b; idle = t_idle;
   ++g_presents; if (++g_frames % 300) return;
@@ -385,7 +402,7 @@ std::vector<Method> device_methods() {
     {"ValidateDevice", 2, [](Args a) -> u32 { wr<u32>(a(1), 1); return OK; }}, {"SetPaletteEntries", 3, ok}, {"GetPaletteEntries", 3, ok}, {"SetCurrentTexturePalette", 2, ok}, {"GetCurrentTexturePalette", 2, ok},
     {"SetScissorRect", 2, [](Args a) -> u32 { LOCK; ++S.rs_rev; rect4(a(1), S.scissor); return OK; }}, {"GetScissorRect", 2, [](Args a) -> u32 { LOCK; memcpy(g_mem + a(1), S.scissor, 16); return OK; }}, {"SetSoftwareVertexProcessing", 2, ok}, {"GetSoftwareVertexProcessing", 1, zero}, {"SetNPatchMode", 2, ok}, {"GetNPatchMode", 1, [](Args a) -> u32 { fpush(a.c, 0); return 0; }},
     {"DrawPrimitive", 4, [](Args a) -> u32 { LOCK; D3dDraw d = base_draw(a(1), a(3)); d.start = a(2); d.vertices = prim_vertices(a(1), a(3)); draw(d); return OK; }},
-    {"DrawIndexedPrimitive", 7, [](Args a) -> u32 { LOCK; D3dDraw d = base_draw(a(1), a(6)); d.indexed = true; d.base = (i32)a(2); d.min_index = a(3); d.num_vertices = a(4); d.start = a(5); d.vertices = prim_vertices(a(1), a(6)); draw(d); return OK; }},
+    {"DrawIndexedPrimitive", 7, [](Args a) -> u32 { LOCK; D3dDraw d = base_draw(a(1), a(6)); d.indexed = true; d.base = (i32)a(2); d.min_index = a(3); d.num_vertices = a(4); d.start = a(5); d.vertices = prim_vertices(a(1), a(6)); draw(d); overhaul_repeat(a(0), a(1), (i32)a(2), a(3), a(4), a(5), a(6)); return OK; }},
     {"DrawPrimitiveUP", 5, [](Args a) -> u32 { LOCK; D3dDraw d = base_draw(a(1), a(2)); d.up_vertices = a(3); d.up_stride = a(4); d.vertices = prim_vertices(a(1), a(2)); draw(d); S.stream[0].vb = nullptr; S.stream_on &= ~1u; return OK; }},
     {"DrawIndexedPrimitiveUP", 9, [](Args a) -> u32 { LOCK; D3dDraw d = base_draw(a(1), a(4)); d.indexed = true; d.min_index = a(2); d.num_vertices = a(3); d.up_indices = a(5); d.up_index_format = a(6); d.up_vertices = a(7); d.up_stride = a(8); d.vertices = prim_vertices(a(1), a(4)); draw(d); S.stream[0].vb = nullptr; S.stream_on &= ~1u; S.ib = nullptr; return OK; }}, {"ProcessVertices", 7, no},
     {"CreateVertexDeclaration", 3, [](Args a) -> u32 { LOCK; D3dRes* r = make(D3dRes::VertexDecl, vt_decl); for (u32 p = a(1);; p += 8) { r->code.push_back(rd<u32>(p)); r->code.push_back(rd<u32>(p + 4)); if (rd<u16>(p) == 0xFF) break; } wr<u32>(a(2), r->guest); return OK; }},
@@ -403,7 +420,7 @@ std::vector<Method> device_methods() {
 bool d3d9_swap_level(u32 texture, u32* mem, u32 w, u32 h) {   // movie.cpp hands over a finished picture without copying it
   LOCK; D3dRes* r = res(texture); if (!r || r->levels.empty() || r->levels[0].w != w || r->levels[0].h != h || r->levels[0].pitch != w * 4) { static bool told = false; if (!told) host_log("movie: the texture has another size"); told = true; return false; }
   D3dLevel& l = r->levels[0]; if (!l.mem && !(l.mem = guest_alloc(l.bytes))) return false;
-  std::swap(l.mem, *mem); l.dirty = r->dirty = true; return true;
+  std::swap(l.mem, *mem); l.dirty = r->dirty = true; g_post.movie = r; return true;
 }
 
 u32 d3d_block_bytes(u32 f, bool* bc) {

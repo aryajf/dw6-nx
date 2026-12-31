@@ -2,7 +2,7 @@
 
 Port native Dynasty Warriors 6 (PC) + mod DW6 Overhaul 2.0 ke Nintendo Switch homebrew, lewat recompile statis x86 -> C++ -> AArch64 dan renderer deko3d.
 
-**Status v1.0: jalan di Switch dengan movie bersuara dan fitur mod. Pertempuran di run10 (720p) rata-rata 59,6 fps, terendah 55,2. Menu utama sebelum game, layar loading, Update Game, dan perbaikan setelah run11 baru teruji di PC.** Rincian per tahap ada di [PLAN.MD](PLAN.MD).
+**Status v1.0: jalan di Switch dengan movie bersuara dan fitur mod. Pertempuran di run10 (720p) rata-rata 59,6 fps, terendah 55,2. Menu utama sudah jalan di konsol (run12, run13). Opsi gambar, aura, senjata, cheat, bahasa, dan perbaikan setelah run13 baru teruji di PC.** Rincian per tahap ada di [PLAN.MD](PLAN.MD).
 
 ## Yang dibutuhkan
 
@@ -26,7 +26,7 @@ bash tools/build_code.sh 4                                        # ~5 menit, ha
 bash tools/build_nro.sh deko                                      # hasil: output/switch/dw6-nx/dw6-nx.nro
 ```
 
-`build_nro.sh` juga memasukkan `shaders.pak`, gambar, dan musik menu ke dalam NRO (romfs), serta nama, author, versi (dari file `VERSION`), dan ikon. Gambar menu dan splash dibuat dari `assets/*.png` dengan `$PY tools/launcher_assets.py <Tinos-BoldItalic.ttf>`; hasilnya di `assets/launcher/` sudah ikut di repo. Paket Switch tambahan: `switch-curl`.
+`build_nro.sh` juga memasukkan `shaders.pak`, gambar, ikon tombol, dan musik menu ke dalam NRO (romfs), serta nama, author, versi (dari file `VERSION`), dan ikon. Gambar menu dan splash dibuat dari `assets/*.png` dengan `$PY tools/launcher_assets.py <Tinos-BoldItalic.ttf>`; ikon tombol dengan `$PY tools/button_icons.py <MPLUSRounded1c-ExtraBold.ttf>`; huruf Jepang dan Cina dengan `$PY tools/lang_fonts.py` (jalankan lagi setelah mengubah teks di `lang.cpp`, karena hanya huruf yang dipakai yang ikut); hasilnya di `assets/launcher/` sudah ikut di repo. Shader FXAA, SMAA, dan penajam movie (`runtime/shaders/post.hlsl`) dikompilasi `$PY tools/post_shaders.py`; sesudahnya jalankan `sm2glsl.py bin` dan `shaderpack.py` lagi. Paket Switch tambahan: `switch-curl`.
 
 Secara bawaan NRO memakai pustaka deko3d versi pemeriksa, yang mencatat kesalahan GPU ke log. Untuk rilis: `DEKO=deko3d bash tools/build_nro.sh deko`.
 
@@ -40,7 +40,7 @@ bash tools/difftest.sh 200 5 2 a64      # sama, untuk kode AArch64 di emulator
 bash tools/difftest.sh native 1 150     # fungsi tulisan tangan di native.h; tambahkan a64 untuk versi NEON
 ```
 
-Variabel lain: `DW6_CHECK=1` mencatat jumlah panggilan API per frame dan memeriksa rentang indeks; `DW6_NOLIMIT=<detik>` melepas pembatas 60 fps mulai detik itu; `DW6_PROF=<detik>` memprofil, dibaca dengan `tools/prof.py build/play/nama`; tambah `DW6_PROF_WORKERS=1` untuk thread selain thread game; `DW6_NOMOVIE=1` melewati movie; `DW6_TRACE` mencatat draw call; `DW6_PAD2` naskah kontroler kedua; `DW6_INI="nama=nilai ..."` setelan baru untuk sesi itu; `GAME_DIR` folder game yang dipakai; `DW6_MODSKIP` melewati file mod tertentu; `DW6_NULL=1` berhenti di akses pointer nol; `DW6_STACK=1` mencatat tumpukan panggilan; `DW6_SNDLOG=1` mencatat setiap suara; `DW6_WAV=<file>` menulis hasil mixer (PCM 16 bit stereo 48 kHz); `DW6_LAUNCHER=1` menampilkan menu utama (tanpa ini sesi PC langsung ke game); `DW6_UPDATE_API=<url>` server pengganti GitHub untuk menguji Update Game, `DW6_CA=<file>` sertifikatnya. `tools/hotlist.py` membuat ulang `tools/recomp/hot.txt` dari profil.
+Variabel lain: `DW6_CHECK=1` mencatat jumlah panggilan API per frame dan memeriksa rentang indeks; `DW6_NOLIMIT=<detik>` melepas pembatas 60 fps mulai detik itu; `DW6_PROF=<detik>` memprofil, dibaca dengan `tools/prof.py build/play/nama`; tambah `DW6_PROF_WORKERS=1` untuk thread selain thread game; `DW6_NOMOVIE=1` melewati movie; `DW6_TRACE` mencatat draw call; `DW6_PAD2` naskah kontroler kedua; `nama=nilai@ms` di dalam naskah mengubah setelan pada saat itu; `DW6_INI="nama=nilai ..."` setelan baru untuk sesi itu; `GAME_DIR` folder game yang dipakai; `DW6_MODSKIP` melewati file mod tertentu; `DW6_NULL=1` berhenti di akses pointer nol; `DW6_STACK=1` mencatat tumpukan panggilan; `DW6_SNDLOG=1` mencatat setiap suara; `DW6_WAV=<file>` menulis hasil mixer (PCM 16 bit stereo 48 kHz); `DW6_LAUNCHER=1` menampilkan menu utama (tanpa ini sesi PC langsung ke game); `DW6_UPDATE_API=<url>` server pengganti GitHub untuk menguji Update Game, `DW6_CA=<file>` sertifikatnya. `tools/hotlist.py` membuat ulang `tools/recomp/hot.txt` dari profil.
 
 Movie memakai FFmpeg: paket `switch-ffmpeg` untuk Switch dan FFmpeg ucrt64 untuk PC, keduanya di `toolchain/`.
 
@@ -55,9 +55,18 @@ Untuk memperbarui versi yang sudah terpasang cukup ganti `dw6-nx.nro`, atau paka
 
 ### Menu utama
 
-Sebelum game mulai ada menu **Start Game, Settings, Update Game, Exit Game**. Atas/bawah memilih, A membuka, B kembali. Start Game menampilkan layar loading, lalu movie KOEI. Settings mengubah nilai di `dw6-nx.ini` (resolusi, resolusi dinamis, kualitas anti-aliasing, mod, movie, getar, arah kamera, FPS).
+Sebelum game mulai ada menu **Start Game, Settings, Update Game, Exit Game**. Atas/bawah memilih, A membuka, B kembali. Start Game menampilkan layar loading, lalu movie KOEI.
 
-**Update Game** mencari rilis terbaru di `github.com/aryajf/dw6-nx`, mengunduh `dw6-nx.nro`, memeriksa ukuran dan SHA-256-nya, lalu mengganti NRO yang terpasang. Game menutup sesudahnya dan perlu dibuka lagi. Folder `mods/`, `movie/`, dan save tidak disentuh.
+Settings punya enam halaman, dipindah dengan L dan R; tiap entri punya keterangan singkat di bawah daftar, dan nilainya disimpan di `dw6-nx.ini`:
+
+- **Game**: mod, Challenges, movie, movie 60 fps, ketajaman movie, getar, arah kamera, ikon tombol, FPS.
+- **Graphics**: resolusi, resolusi dinamis, kualitas anti-aliasing, penghalus tepi (FXAA atau SMAA), jarak pandang, detail prajurit, jarak kabut, ketajaman bayangan, bayangan stabil, sudut pandang kamera. Bawaannya sama dengan game asli.
+- **Auras**: Aura Renbu, aura evolusi (petir, api, atau keduanya), berubah wujud, cahaya Musou penuh, aura Tome, Renbu tertahan.
+- **Weapons**: 16 senjata dan jurus alternatif dari Dynasty Warriors 8, satu per perwira atau semuanya. Hanya di sini, karena data senjata dibaca sekali saat game mulai.
+- **Cheats**: nyawa, Musou, dan Renbu penuh, kekuatan serangan, tanpa batas waktu, buka semua perwira. Yang terakhir hanya di sini, karena mengubah save dan tidak bisa ditarik kembali.
+- **Language**: English (bawaan), Bahasa Indonesia, Jepang, Cina (aksara sederhana). Berlaku untuk menu port ini: menu utama, Settings, Update Game, dan menu + dan -. Teks di dalam game tetap Inggris, karena data game yang dipakai (`LINKDATA_UK`) hanya berisi bahasa itu.
+
+**Update Game** mencari rilis terbaru di `github.com/aryajf/dw6-nx`, mengunduh `dw6-nx.nro`, memeriksa ukuran dan SHA-256-nya, lalu mengganti NRO yang terpasang. Kalau versinya sama tetapi file rilisnya sudah diganti (SHA-256 berbeda), update tetap ditawarkan. Game menutup sesudahnya dan perlu dibuka lagi. Folder `mods/`, `movie/`, dan save tidak disentuh.
 
 Selama repo ini private, GitHub hanya menjawab dengan token:
 
@@ -71,7 +80,9 @@ Token tersimpan sebagai teks biasa di kartu SD; jangan bagikan file itu, dan cab
 
 Tombol: A konfirmasi/musou, B kembali/lompat, Y serang, X charge, analog kanan kamera, + Start, - Back. Setelan grafis awal ada di `dw6-nx.ini`, dibuat saat pertama jalan. Perubahan di menu OPTIONS game (grafis, suara, peta, subtitle) tersimpan sendiri di `save/options.dat` satu detik setelah diubah dan sesudah itu menggantikan nilai awal di ini; hapus file itu untuk kembali ke ini. Resolusi selalu dari ini. Pengaturan tombol dan kemajuan permainan tetap perlu OPTIONS > SAVE/LOAD. Save ada di `save/`.
 
-Tekan **+ dan - bersamaan** untuk membuka menu DW6-NX: tampilan FPS, kekuatan getar, dan CONTROLLERS (layar kontroler sistem, tekan A). Atas/bawah memilih, kiri/kanan mengubah, B menutup dan menyimpan. Game tidak berhenti selama menu terbuka.
+Tekan **+ dan - bersamaan** untuk membuka menu DW6-NX: tampilan FPS, getar, ikon tombol, Graphics, Auras, Cheats, Language, dan Controllers (layar kontroler sistem). Atas/bawah memilih, kiri/kanan mengubah, A membuka halaman, B kembali atau menutup dan menyimpan. Game tidak berhenti selama menu terbuka. Semua isinya aman diubah di tengah pertempuran. Jarak pandang, jarak kabut, ketajaman bayangan, dan berubah wujud berlaku mulai pertempuran berikutnya; keterangannya menyebutkan itu.
+
+DYNAMIC LIGHTING di OPTIONS > GRAPHICS bisa dinyalakan bersama ANTI-ALIASING; game aslinya mengunci yang satu saat yang lain menyala.
 
 Entri yang selalu berlaku di `dw6-nx.ini`:
 
@@ -84,14 +95,18 @@ Entri yang selalu berlaku di `dw6-nx.ini`:
 
 Entri kualitas gambar: `light_haze=1` menggambar asap di belakang menu (misalnya SELECT STORY) dengan setengah resolusi, `dynamic_resolution=1` menurunkan resolusi adegan 3D saat GPU tidak sampai 60 fps (antarmuka tetap 720p; persennya tampil di baris FPS), `scene_scale_min=70` batas terendahnya dalam persen, `anisotropy=4` batas filter tekstur miring.
 
-Entri fitur mod: `outfit_unlock=1`, `challenges=0`, `renbu_hold=1`, `musou_glow=0`, `tome_aura=1`, `evolved_aura=1` (0 mati, 1 petir).
+Ikon tombol di menu game: `button_icons=1` Nintendo Switch, 2 PlayStation, 3 Xbox, 0 tombol keyboard seperti aslinya. Ikon mengikuti letak tombol: A di Switch (kanan) sama dengan lingkaran di PlayStation dan B di Xbox. Tutorial di dalam pertempuran tetap menyebut tombol keyboard.
+
+Opsi gambar, semuanya mati di bawaan: `edge_smoothing` (1 FXAA, 2 SMAA), `movie_sharpness` (1 ringan, 2 kuat), `camera_view` (0 dekat, 1 normal, sampai 4 paling lebar), `draw_distance` (1 jauh, 2 sangat jauh; satu pemain), `soldier_detail` (1, 2; satu pemain), `fog_reach` (1 1,5x, 2 2x, 3 3x), `shadow_size` (1 1536, 2 2048), `shadow_steady=1`. `language`: 0 Inggris, 1 Indonesia, 2 Jepang, 3 Cina. Jarak pandang kira-kira menggandakan jumlah draw call di Hu Lao Gate, jadi opsi itu yang paling mungkin menurunkan fps.
+
+Entri fitur mod: `outfit_unlock=1`, `challenges=0`, `renbu_hold=1`, `renbu_aura=1`, `musou_glow=0`, `tome_aura=1`, `evolved_aura=1` (0 mati, 1 petir, 2 api, 3 keduanya), `transform=0` (1 selama Musou, 2 Musou dan Tome, 3 tombol Musou), `set_<perwira>=0` senjata alternatif, `cheat_health`, `cheat_musou`, `cheat_renbu`, `cheat_time`, `cheat_officers`, dan `cheat_attack` (0 normal, 1 2x, 2 5x, 3 sekali pukul).
 
 Entri untuk mod dan kinerja: `mods=1` memakai folder `mods/`, `mod_movies=1` memakai movie HD, `movie_hardware=1` memakai dekoder video Switch, `render_thread=1` menjalankan bagian grafis di thread sendiri (0 = cara lama), `msaa=4` atau `2` jumlah sampel saat ANTI-ALIASING menyala. `antialiasing` hanya berlaku selama belum ada save.
 
 ## Dua pemain dan kontroler
 
 - Satu pemain: semua kontroler berfungsi; yang terakhir dipakai menjadi pemain 1.
-- Dua pemain: di Free Mode, saat ada tulisan "2P PRESS START" (pilih karakter atau menu persiapan), tekan + di kontroler kedua.
+- Dua pemain: di Free Mode, saat ada tulisan "2P PRESS +" (pilih karakter atau menu persiapan), tekan + di kontroler kedua.
 - Mode handheld: konsol dengan Joy-Con terpasang adalah pemain 1, kontroler nirkabel pemain 2.
 - Saat Joy-Con dilepas dari konsol, layar kontroler sistem terbuka dengan dua tempat. Tiap tempat menerima satu Pro Controller, sepasang Joy-Con, atau satu Joy-Con. Layar yang sama terbuka kalau ada pemain tanpa kontroler, dan bisa dibuka dari menu + dan -.
 - Satu Joy-Con dipegang menyamping: tombol mengikuti posisinya, SL/SR = L/R, ZL/ZR = ZR, + atau - = Start, tekan stik = panggil kuda. Tidak ada stik kamera.
@@ -104,9 +119,10 @@ Taruh `dw6-nx.log` dan folder `prof/` (serta `shaders_missing/` kalau ada) dari 
 
 1. Naikkan versi di `VERSION`, build NRO dengan `DEKO=deko3d`, uji, commit, push `main`.
 2. `bash tools/release.sh v1.1`. Skrip menaruh NRO di branch sementara `nro` dan mendorong tag; `.github/workflows/release.yml` membuat rilisnya, memeriksa file yang terunggah, lalu menghapus branch itu. Branch `nro` yang masih ada berarti rilis gagal: lihat tab Actions.
+3. Mengganti isi rilis yang sudah ada: `REPLACE=1 bash tools/release.sh v1.0`. Tag dipindah ke commit sekarang, NRO dan catatannya diganti.
 
 Nama file di rilis harus `dw6-nx.nro`, karena itu yang dicari Update Game.
 
 ## Catatan hukum
 
-NRO dan `build/gen` berisi kode turunan dari EXE game. Pakai sendiri, jangan dibagikan; repo dan rilisnya harus tetap private. Kode runtime dan alat di repo ini tidak memuat file game. Font menu: Tinos (SIL Open Font License).
+NRO dan `build/gen` berisi kode turunan dari EXE game. Pakai sendiri, jangan dibagikan; repo dan rilisnya harus tetap private. Kode runtime dan alat di repo ini tidak memuat file game. Font menu: Tinos dan Noto Sans CJK; font ikon tombol: M PLUS Rounded 1c (semuanya SIL Open Font License). SMAA: Jimenez dkk., lisensi di `runtime/shaders/LICENSE-SMAA.txt`.

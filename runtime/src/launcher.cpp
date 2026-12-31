@@ -6,6 +6,7 @@
 #include <mutex>
 #include <vector>
 #include "launcher.h"
+#include "options.h"
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -17,10 +18,7 @@ namespace {
 constexpr int W = 1280, H = 720;
 u32* g_px = nullptr;
 float now_s() { return (float)((double)plat_ticks() / (double)plat_tick_rate()); }
-u32 mix(u32 a, u32 b, float t) {
-  u32 k = (u32)(std::clamp(t, 0.0f, 1.0f) * 256), r = 0xFF000000; for (u32 s = 0; s < 24; s += 8) r |= (((a >> s & 255) * (256 - k) + (b >> s & 255) * k) >> 8) << s;
-  return r;
-}
+u32 mix(u32 a, u32 b, float t) { return color_mix(a, b, t); }
 
 struct Image {
   int w = 0, h = 0; std::vector<u32> px;
@@ -37,40 +35,26 @@ struct Image {
     av_frame_free(&r); if (c) avcodec_free_context(&c); av_packet_free(&k); return ok;
   }
 };
-Image g_menu, g_sel[4], g_splash, g_bar, g_letters;
-struct Glyph { int x, y, w, h, l, t, adv; }; struct Font { int size = 0, ascent = 0; Glyph g[95] = {}; } g_font[3];
-enum { Big, Mid, Small };
+Image g_menu, g_sel[4], g_blank, g_plate[4], g_splash, g_bar;   // g_blank, g_plate: the menu without English letters
 
 bool load_all() {
-  bool ok = g_menu.load("menu.jpg") && g_splash.load("splash.jpg") && g_bar.load("bar.png") && g_letters.load("font.png"); char n[20];
-  for (int i = 0; i < 4; ++i) { snprintf(n, sizeof n, "select%d.png", i); ok = ok && g_sel[i].load(n); }
-  FILE* f = fopen((plat_assets() + "font.txt").c_str(), "r"); if (!f) return false;
-  for (auto& t : g_font) { ok = ok && fscanf(f, " font %d %d", &t.size, &t.ascent) == 2; for (auto& g : t.g) ok = ok && fscanf(f, "%d %d %d %d %d %d %d", &g.x, &g.y, &g.w, &g.h, &g.l, &g.t, &g.adv) == 7; }
-  fclose(f); return ok && g_menu.w == W && g_menu.h == H && g_splash.w == W && g_splash.h == H;
+  bool ok = letters_load() && g_menu.load("menu.jpg") && g_blank.load("menu_blank.jpg") && g_splash.load("splash.jpg") && g_bar.load("bar.png"); char n[20];
+  for (int i = 0; i < 4; ++i) { snprintf(n, sizeof n, "select%d.png", i); ok = ok && g_sel[i].load(n); snprintf(n, sizeof n, "blank%d.png", i); ok = ok && g_plate[i].load(n) && g_plate[i].w == g_sel[i].w && g_plate[i].h == g_sel[i].h; }
+  return ok && g_menu.w == W && g_menu.h == H && g_blank.w == W && g_blank.h == H && g_splash.w == W && g_splash.h == H;
 }
 
 // ---- painting
 void box(int x, int y, int w, int h, u32 c, float a) { for (int j = std::max(y, 0); j < std::min(y + h, H); ++j) for (int i = std::max(x, 0); i < std::min(x + w, W); ++i) g_px[j * W + i] = mix(g_px[j * W + i], c, a); }
-int width(const std::string& s, int f) { int w = 0; for (char c : s) if (c >= 32 && c < 127) w += g_font[f].g[c - 32].adv; return w; }
-void letters(int x, int y, const std::string& s, int f, u32 c, float a) {
-  for (char k : s) {
-    if (k < 32 || k >= 127) continue;
-    const Glyph& g = g_font[f].g[k - 32];
-    for (int j = 0; j < g.h; ++j) for (int i = 0; i < g.w; ++i) {
-      int px = x + g.l + i, py = y + g.t + j; u32 v = g_letters.px[(size_t)((g.y + j) * g_letters.w + g.x + i)] & 255; if (v && px >= 0 && px < W && py >= 0 && py < H) g_px[py * W + px] = mix(g_px[py * W + px], c, a * (float)v / 255);
-    }
-    x += g.adv;
-  }
-}
-void text(int x, int y, const std::string& s, int f, u32 c, int align = 0, float a = 1) { if (align) x -= align == 1 ? width(s, f) / 2 : width(s, f); letters(x + 2, y + 2, s, f, 0, a * 0.7f); letters(x, y, s, f, c, a); }
+int width(const std::string& s, int f) { return letters_width(s, f); }
+void text(int x, int y, const std::string& s, int f, u32 c, int align = 0, float a = 1) { if (align) x -= align == 1 ? width(s, f) / 2 : width(s, f); Canvas o{g_px, W, H}; letters_draw(o, x + 2, y + 2, s, f, 0, a * 0.7f); letters_draw(o, x, y, s, f, c, a); }
 constexpr u32 kGold = 0xFFF0C060, kWhite = 0xFFF4F0E6, kDim = 0xFFB8AC94;
 void glow_row(int x, int y, int w, int h, float a) {        // the selected line of a panel, in the colours of the selected button
   for (int j = 0; j < h; ++j) { float t = fabsf((float)j / (float)(h - 1) - 0.5f) * 2; box(x, y + j, w, 1, mix(0xFFE89A10, 0xFF8A4A00, t * t), a * 0.85f); }
   box(x, y, w, 2, 0xFFFFE27A, a); box(x, y + h - 2, w, 2, 0xFFFFE27A, a); box(x, y, 2, h, 0xFFFFE27A, a); box(x + w - 2, y, 2, h, 0xFFFFE27A, a);
 }
-void panel(int x, int y, int w, int h, const char* title) {   // painted once, then only copied
+void panel(int x, int y, int w, int h, const std::string& title) {   // painted once, then only copied
   static std::vector<u32> kept; static std::string of; if (of == title) { memcpy(g_px, kept.data(), W * H * 4); return; }
-  for (int i = 0; i < W * H; ++i) g_px[i] = mix(g_menu.px[(size_t)i], 0xFF080604, 0.62f);
+  for (int i = 0; i < W * H; ++i) g_px[i] = mix((config_int("language") > 0 ? g_blank : g_menu).px[(size_t)i], 0xFF080604, 0.62f);
   box(x, y, w, h, 0xFF0C0906, 0.72f); for (int e : {0, 5}) { u32 c = e ? 0xFF6A5226 : 0xFFB08C48; box(x + e, y + e, w - 2 * e, e ? 1 : 2, c, 1); box(x + e, y + h - e - 2, w - 2 * e, e ? 1 : 2, c, 1); box(x + e, y + e, e ? 1 : 2, h - 2 * e, c, 1); box(x + w - e - 2, y + e, e ? 1 : 2, h - 2 * e, c, 1); }
   text(W / 2, y + 16, title, Big, kGold, 1); box(x + 60, y + 64, w - 120, 1, 0xFFB08C48, 0.8f); kept.assign(g_px, g_px + W * H); of = title;
 }
@@ -128,49 +112,36 @@ constexpr u32 kYes = PadInput::A | PadInput::Start, kBack = PadInput::B;
 
 // ---- the menu
 void paint_menu(const float* on, float fade) {
-  memcpy(g_px, g_menu.px.data(), W * H * 4); static const int y[4] = {251, 328, 404, 479};
+  static const int y[4] = {251, 328, 404, 479}; static const char* const names[4] = {"Start Game", "Settings", "Update Game", "Exit Game"}; const bool own = config_int("language") > 0; const Image &back = own ? g_blank : g_menu, *sel = own ? g_plate : g_sel;
+  memcpy(g_px, back.px.data(), W * H * 4);
   for (int k = 0; k < 4; ++k) if (on[k] > 0.004f) {          // the difference to the menu without a selection, so neighbours may overlap
     int a = (int)(on[k] * 256);
-    for (int j = 0; j < g_sel[k].h; ++j) for (int i = 0; i < g_sel[k].w; ++i) {
-      u32 s = g_sel[k].px[(size_t)(j * g_sel[k].w + i)], m = g_menu.px[(size_t)((y[k] + j) * W + i)], &d = g_px[(y[k] + j) * W + i], r = 0xFF000000;
+    for (int j = 0; j < sel[k].h; ++j) for (int i = 0; i < sel[k].w; ++i) {
+      u32 s = sel[k].px[(size_t)(j * sel[k].w + i)], m = back.px[(size_t)((y[k] + j) * W + i)], &d = g_px[(y[k] + j) * W + i], r = 0xFF000000;
       for (u32 c = 0; c < 24; c += 8) r |= (u32)std::clamp((int)(d >> c & 255) + (((int)(s >> c & 255) - (int)(m >> c & 255)) * a >> 8), 0, 255) << c;
       d = r;
     }
   }
+  if (own) for (int k = 0; k < 4; ++k) text(150, y[k] + 27, tr(names[k]), Big, mix(0xFFE4E4E8, 0xFFFFFAEC, on[k]));
   if (fade > 0) box(0, 0, W, H, 0xFF000000, fade);
 }
 
-struct Row { const char *label, *key, *help; int lo, hi, step; const char* names; };   // names: the choices from lo on, separated by |
-const Row kRows[] = {
-  {"Resolution", "resolution", "1080p is for the dock and costs much more GPU time.", 720, 1080, 360, "720p|1080p"},
-  {"Dynamic Resolution", "dynamic_resolution", "Draws the battle a little smaller while the GPU cannot keep up with 60 fps.", 0, 1, 1, "Off|On"},
-  {"Anti-Aliasing Quality", "msaa", "Used when Anti-Aliasing is on in the game's own options. 2x is lighter.", 2, 4, 2, "2x|4x"},
-  {"Overhaul Mod", "mods", "New officers, PS2 battles, outfits and horses of the DW6 Overhaul mod.", 0, 1, 1, "Off|On"},
-  {"Movies", "movies", "Off skips every movie.", 0, 1, 1, "Off|On"},
-  {"60 fps Movies", "mod_movies", "The smoother movies of the mod, when they are in mods/movie.", 0, 1, 1, "Off|On"},
-  {"Rumble", "rumble", "Strength of the vibration.", 0, 100, 10, nullptr},
-  {"Invert Camera X", "invert_camera_x", "Turns the camera the other way when the stick goes left or right.", 0, 1, 1, "Off|On"},
-  {"Invert Camera Y", "invert_camera_y", "Turns the camera the other way when the stick goes up or down.", 0, 1, 1, "Off|On"},
-  {"Show FPS", "show_fps", "Frame rate and frame times in the corner.", 0, 1, 1, "Off|On"},
-};
-constexpr int kN = (int)(sizeof kRows / sizeof *kRows);
-std::string value(const Row& r) {
-  int v = config_int(r.key); if (!r.names) return std::to_string(v) + "%";
-  std::string n = r.names; for (int k = std::clamp((v - r.lo) / r.step, 0, (r.hi - r.lo) / r.step); k; --k) n = n.substr(n.find('|') + 1);
-  return n.substr(0, n.find('|'));
-}
+
 void settings() {
-  int at = 0; float pulse = 0;
+  const auto& tabs = option_tabs(); const int kPages = (int)tabs.size(); constexpr int kShown = 9; int page = 0, at = 0, top = 0; float pulse = 0;
   for (bool open = true; open;) {
-    u32 h = g_keys.hit(); if (h & PadInput::Up) at = (at + kN - 1) % kN; if (h & PadInput::Down) at = (at + 1) % kN; if (h & kBack) open = false;
-    const Row& r = kRows[at]; int d = h & PadInput::Left ? -1 : h & (PadInput::Right | PadInput::A) ? 1 : 0;
-    if (d) { int v = config_int(r.key) + d * r.step; bool two = r.hi - r.lo == r.step; if (two) v = config_int(r.key) == r.hi ? r.lo : r.hi; config_set(r.key, std::clamp(v, r.lo, r.hi)); }
-    panel(200, 50, 880, 620, "Settings"); pulse += 0.07f;
-    for (int i = 0; i < kN; ++i) {
-      int y = 132 + i * 42; bool on = i == at; if (on) glow_row(240, y, 800, 38, 0.85f + 0.15f * sinf(pulse));
-      text(268, y + 5, kRows[i].label, Mid, on ? kWhite : kDim); text(960, y + 5, value(kRows[i]), Mid, on ? kWhite : kDim, 1); if (on) { text(898, y + 5, "<", Mid, kWhite, 1); text(1022, y + 5, ">", Mid, kWhite, 1); }
+    u32 h = g_keys.hit(); if (h & (PadInput::LB | PadInput::RB)) { page = (page + (h & PadInput::LB ? kPages - 1 : 1)) % kPages; at = top = 0; if (!tabs[(size_t)page].r->step) at = std::clamp(config_int("language"), 0, tabs[(size_t)page].n - 1); }
+    const Tab& p = tabs[(size_t)page]; if (h & PadInput::Up) at = (at + p.n - 1) % p.n; if (h & PadInput::Down) at = (at + 1) % p.n; if (h & kBack) open = false;
+    top = std::clamp(top, std::max(0, at - kShown + 1), at); const Row& r = p.r[at]; if (int d = h & PadInput::Left ? -1 : h & (PadInput::Right | PadInput::A) ? 1 : 0) option_step(r, d);
+    panel(170, 40, 940, 640, tr("Settings")); pulse += 0.07f;
+    for (int i = 0; i < kPages; ++i) { int x = 200 + 880 * (2 * i + 1) / (2 * kPages); std::string n = tr(tabs[(size_t)i].name); text(x, 114, n, Mid, i == page ? kGold : kDim, 1); if (i == page) { int w = width(n, Mid) + 24; box(x - w / 2, 148, w, 2, 0xFFFFE27A, 1); } }
+    for (int k = 0; k < kShown && top + k < p.n; ++k) {
+      int i = top + k, y = 166 + k * 41; bool on = i == at; if (on) glow_row(210, y, 860, 38, 0.85f + 0.15f * sinf(pulse));
+      text(238, y + 5, tr(p.r[i].label), Mid, on ? kWhite : kDim); text(932, y + 5, option_value(p.r[i]), Mid, on ? kWhite : kDim, 1); if (on && p.r[i].step) { text(806, y + 5, "<", Mid, kWhite, 1); text(1054, y + 5, ">", Mid, kWhite, 1); }
     }
-    text(W / 2, 576, r.help, Small, kWhite, 1); text(W / 2, 624, "Up / Down  Select      Left / Right  Change      B  Back", Small, kGold, 1); screen_show(true);
+    if (p.n > kShown) { constexpr int all = kShown * 41 - 3; box(1082, 166, 4, all, 0xFF6A5226, 0.8f); box(1082, 166 + top * all / p.n, 4, kShown * all / p.n, 0xFFFFE27A, 1); }
+    auto lines = letters_wrap(tr(r.help) + (r.when == kBattle ? " " + tr("From the next battle.") : ""), Small, 860); int y = lines.size() > 1 ? 548 : 562; for (auto& l : lines) { text(W / 2, y, l, Small, kWhite, 1); y += 28; }
+    text(W / 2, 636, tr("L / R  Page      Up / Down  Select      Left / Right  Change      B  Back"), Small, kGold, 1); screen_show(true);
   }
   config_save();
 }
@@ -180,22 +151,22 @@ void update() {
   for (;;) {
     Update u = update_now(); u32 h = g_keys.hit(); bool busy = u.state == Update::Checking || u.state == Update::Loading; const char* keys = busy ? "" : "B  Back"; std::string t;
     if (u.state == Update::Ready && !done && !bad) {
-      panel(200, 170, 880, 380, "Update Game"); paragraph(320, "Installing " + u.tag + " ...\nDo not switch the console off."); screen_show(true); g_music.end(); (plat_install(u.text) ? done : bad) = true; continue;
+      panel(200, 170, 880, 380, tr("Update Game")); paragraph(320, tr("Installing the update ...\nDo not switch the console off.")); screen_show(true); g_music.end(); (plat_install(u.text) ? done : bad) = true; continue;
     }
-    if (done) { t = "Version " + u.tag + " is installed.\nThe game closes now. Open it again to use it."; keys = "A  Close"; if (h & (kYes | kBack)) plat_exit(0); }
-    else if (bad) { t = "The new file could not be put in place.\nThe installed version was kept. Details are in dw6-nx.log."; keys = "A  Close"; if (h & (kYes | kBack)) plat_exit(0); }   // its pictures and shaders are closed already
+    if (done) { t = tr("The update is installed.\nThe game closes now. Open it again to use it."); keys = "A  Close"; if (h & (kYes | kBack)) plat_exit(0); }
+    else if (bad) { t = tr("The new file could not be put in place.\nThe installed version was kept. Details are in dw6-nx.log."); keys = "A  Close"; if (h & (kYes | kBack)) plat_exit(0); }   // its pictures and shaders are closed already
     else switch (u.state) {
-      case Update::Checking: t = "Looking for a new version ..."; break;
-      case Update::Latest: t = "Version " DW6_VERSION " is installed.\nThat is the newest version."; break;
-      case Update::Newer: { char s[40]; snprintf(s, sizeof s, " (%.1f MB)", (double)u.total / 1048576); t = "Installed: " DW6_VERSION "\nAvailable: " + u.tag + s; keys = "A  Download and Install      B  Back"; if (h & kYes) update_load();
+      case Update::Checking: t = tr("Looking for a new version ..."); break;
+      case Update::Latest: t = tr("Installed") + ": " DW6_VERSION "\n" + tr("This is the newest version."); break;
+      case Update::Newer: { char s[40]; snprintf(s, sizeof s, " (%.1f MB)", (double)u.total / 1048576); t = tr("Installed") + ": " DW6_VERSION "\n" + tr("Available") + ": " + u.tag + (u.rebuilt ? ", " + tr("newer build") : "") + s; keys = "A  Download and Install      B  Back"; if (h & kYes) update_load();
         break; }
-      case Update::Loading: { char s[64]; snprintf(s, sizeof s, "Downloading %.1f of %.1f MB", (double)u.done / 1048576, (double)u.total / 1048576); t = s; break; }
-      default: t = u.text; keys = "A  Try Again      B  Back"; if (h & kYes) update_check();
+      case Update::Loading: { char s[64]; snprintf(s, sizeof s, " %.1f / %.1f MB", (double)u.done / 1048576, (double)u.total / 1048576); t = tr("Downloading") + s; break; }
+      default: t = tr(u.text); keys = "A  Try Again      B  Back"; if (h & kYes) update_check();
     }
     if (h & kBack && !busy) return;
-    panel(200, 170, 880, 380, "Update Game"); paragraph(u.state == Update::Failed ? 272 : 312, t); pulse += 0.07f;
+    panel(200, 170, 880, 380, tr("Update Game")); paragraph(u.state == Update::Failed ? 272 : 312, t); pulse += 0.07f;
     if (u.state == Update::Loading) { float p = u.total ? (float)((double)u.done / (double)u.total) : 0; box(340, 390, 600, 18, 0xFF000000, 0.7f); box(342, 392, (int)(596 * p), 14, 0xFFE89A10, 0.85f + 0.15f * sinf(pulse)); }
-    text(W / 2, 502, keys, Small, kGold, 1); screen_show(true);
+    text(W / 2, 502, tr(keys), Small, kGold, 1); screen_show(true);
   }
 }
 
@@ -211,6 +182,7 @@ void paint_splash(float part, float fade) {
 float expected(float t) { constexpr float usual = 8.0f; float p = t / usual; return p < 0.8f ? p : 0.8f + 0.18f * (1 - expf(-(p - 0.8f) / 0.18f)); }
 }  // namespace
 
+bool image_load(const char* name, int* w, int* h, std::vector<u32>* argb) { Image i; if (!i.load(name)) return false; *w = i.w; *h = i.h; argb->swap(i.px); return true; }
 bool launcher_loading() { return g_loading; }
 void launcher_mix(float* out, u32 frames) { g_music.add(out, frames); }
 void launcher_frame() { if (!g_loading) return; float t = now_s() - g_since; g_part = std::max(g_part, expected(t)); paint_splash(g_part, 1 - t / 0.4f); screen_draw(true); }
@@ -221,7 +193,7 @@ void launcher_done() {
   while ((t = now_s() - t0) < 0.45f) { paint_splash(from + (1 - from) * std::min(1.0f, t / 0.35f), 0); screen_show(true); }
   for (t0 = now_s(); (t = now_s() - t0) < 0.45f;) { paint_splash(1, t / 0.4f); screen_show(true); }
   paint_splash(1, 1); screen_show(true); g_loading = false; g_music.stop = true; host_log("launcher: loading took %.1f s", (double)(now_s() - g_since));
-  for (Image* i : {&g_menu, &g_splash, &g_bar, &g_letters, &g_sel[0], &g_sel[1], &g_sel[2], &g_sel[3]}) std::vector<u32>().swap(i->px);
+  for (Image* i : {&g_menu, &g_splash, &g_bar, &g_blank, &g_sel[0], &g_sel[1], &g_sel[2], &g_sel[3], &g_plate[0], &g_plate[1], &g_plate[2], &g_plate[3]}) std::vector<u32>().swap(i->px);
   screen_close(); g_px = nullptr;
 }
 void launcher_run() {
@@ -230,7 +202,7 @@ void launcher_run() {
 #endif
   av_log_set_level(AV_LOG_ERROR);
   if (!load_all() || !(g_px = screen_open())) { host_log("launcher: skipped"); return; }
-  g_music.play(); int at = 0; float on[4] = {}, pulse = 0, t0 = now_s(), leave = 0;
+  plat_audio_start(); g_music.play(); int at = 0; float on[4] = {}, pulse = 0, t0 = now_s(), leave = 0;
   for (;;) {
     float t = now_s(); u32 h = leave > 0 ? 0 : g_keys.hit(); if (h & PadInput::Up) at = (at + 3) % 4; if (h & PadInput::Down) at = (at + 1) % 4;
     if (h & kYes) { if (at == 0) leave = t; else if (at == 1) settings(); else if (at == 2) update(); else { host_log("launcher: exit"); plat_exit(0); } }
