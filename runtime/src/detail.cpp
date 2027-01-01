@@ -18,6 +18,9 @@ void live() {                               // can change at any time
   const int s = g_split ? 0 : std::clamp(config_int("soldier_detail"), 0, 2); const float far[] = {1000, 2000, 6000}, cull[] = {10000, 15000, 20000};
   const double lod = (s ? between(450, far[s]) : 1000) * less(0.35f);
   wr<double>(g_own, s ? 0 : 300); wr<double>(g_own + 8, s ? 0 : 500); wr<double>(g_own + 0x10, lod); wr<double>(g_own + 0x18, 2 * lod); wr<float>(g_own + 0x20, s ? 0.0f : 600.0f); wr<float>(g_own + 0x24, s ? 0.0f : 800.0f); wr<float>(g_own + 0x28, between(10000, cull[s]) * less(0.35f));
+  // Shadows of characters reach 1380 units (92). The game takes off 15 or 20 at once when more than 50 or 100 soldiers are in view, down to 830,
+  // and the shadows of the soldiers around go out, come back, go out. Here it gives way a little and only under load, and the distance counts from the player.
+  wr<u8>(0x508459, (u8)(92 + lroundf(6 * std::min(g_room, 0.0f)))); wr<u8>(0x508470, g_split ? 5 : 0); wr<u8>(0x508475, g_split ? 5 : 0);
   wr<u8>(0x508776, s ? 0xEB : 0x76);        // more than 20 soldiers in view: all of them with the coarse model
   const float fog[] = {1, 1.5f, 2, 3}; for (u32 i = 0; i < 3; ++i) wr<float>(0x7174BC + 4 * i, g_fog[i] * fog[std::clamp(config_int("fog_reach"), 0, 3)]);   // read when a battle starts
   const u32 size[] = {1024, 1536, 2048}, n = size[std::clamp(config_int("shadow_size"), 0, 2)]; for (u32 at : {0x40F009u, 0x40F00Eu, 0x40F03Au, 0x40F03Fu}) wr<u32>(at, n);   // likewise
@@ -29,6 +32,18 @@ void props() {                              // stage objects: how far they reach
   if (g_level) { const float end = between(40000, far[6]); wr<float>(g_scene + 0x2B53C, end); wr<float>(g_scene + 0x2B540, 1 / end); }
   const float near = between(g_near[0], g_level ? kProps[g_level] : g_near[0]) * less(0.25f), trees = between(g_trees, g_level ? kTrees[g_level] : g_trees) * less(0.33f);
   wr<float>(g_scene + 0x2B508, near); wr<float>(g_scene + 0x2B50C, g_level ? 2 * near : g_near[1] * less(0.25f)); wr<float>(g_scene + 0x2B518, trees); wr<float>(g_scene + 0x2B51C, 1 / trees);
+}
+// The ground shows its own textures within some squares of 250 units around the camera, and one picture of everything behind that. The game
+// reads the number from the object of the ground whenever the camera enters another square; -1 as the last square makes it do so at once.
+const u32 kCells[] = {30, 45, 62};
+void ground() {
+  if (!g_level) return;
+  const u32 n = (u32)lroundf(between(30, (float)kCells[g_level])); bool any = false;
+  for (u32 o : {0x28254u, 0x28270u}) {        // the ground itself and a second layer some stages have
+    u32 p = rd<u32>(g_scene + o); if (p < kHeapBase || p >= kGuestSize - 0x1000 || rd<u32>(p) != 0x71E6B0 || rd<u32>(p + 0x20) < 30 || rd<u32>(p + 0x20) > 62) continue;
+    any = true; if (rd<u32>(p + 0x20) != n) wr<u32>(p + 0x20, n), wr<u32>(p + 0x24, ~0u), wr<u32>(p + 0x28, ~0u);
+  }
+  if (any) wr<u8>(0x4AEB90, (u8)(i32)lroundf(between(-6, g_level == 2 ? -21 : -13)));   // where they begin to fade, counted from that end
 }
 bool g_steady = false; float g_extent[2] = {};
 }  // namespace
@@ -55,11 +70,11 @@ void detail_load(u32 vertices, float cpu_ms) {
   {
     if ((gpu > 14.2f || (pct < 100 && gpu > 12.8f)) && v > budget * 0.7f) budget = std::max(budget * 0.99f, 160e3f); else if (gpu < 12.5f && pct >= 100 && g_room < 1) budget = std::min(budget * 1.004f, 900e3f);
     const float over = v / budget; g_room_gpu = std::clamp(over > 1 ? g_room_gpu - std::min(0.06f, (over - 1) * 0.15f) : over < 0.88f ? g_room_gpu + 0.008f : g_room_gpu, 0.0f, 1.0f);
-    g_room_cpu = std::clamp(cpu > 15.6f ? g_room_cpu - std::min(0.02f, (cpu - 15.6f) * 0.015f) : cpu < 14.4f ? g_room_cpu + 0.003f : g_room_cpu, -1.0f, top); g_room = std::min(g_room_gpu, g_room_cpu);
+    g_room_cpu = std::clamp(cpu > 15.6f ? g_room_cpu - std::min(0.02f, (cpu - 15.6f) * 0.015f) : cpu < 14.4f ? g_room_cpu + 0.0015f : g_room_cpu, -1.0f, top); g_room = std::min(g_room_gpu, g_room_cpu);
   }
   if (++n % 1800 == 0) host_log("detail: room %.2f, %.0fk of %.0fk vertices, GPU %.1f ms, CPU %.1f ms", (double)g_room, (double)v / 1000, (double)budget / 1000, (double)gpu, (double)cpu);
   if (fabsf(g_room - set) < 0.02f && (g_room == set || (g_room > -1 && g_room < top))) return;
-  set = g_room; live(); if (g_scene && rd<u32>(0x75C468) == g_scene) props();
+  set = g_room; live(); if (g_scene && rd<u32>(0x75C468) == g_scene) props(), ground();
 }
 
 // ---- view distance. A stage writes its distances into the scene once, then places its objects in a tree (this call), then makes its lists.
@@ -67,7 +82,7 @@ void hook_487a70(Cpu* c, GuestFn original) {
   u32 scene = c->edi, sp = c->esp; g_split = rd<u32>(sp + 8) & 0xFF; live(); int level = g_split ? 0 : std::clamp(config_int("draw_distance"), 0, 2);
   auto f = [&](u32 o, float v) { wr<float>(scene + o, v); };
   if (level && (rd<float>(scene + 0x2B53C) != 40000.0f || rd<float>(scene + 0x2B508) != 4000.0f)) { host_log("detail: this stage has distances of its own"); level = 0; }
-  const u32 room = level ? 0x20000 : 0x10000, cells[] = {30, 45, 62}; for (u32 at : {0x492A50u, 0x492A80u, 0x492A61u, 0x492A91u}) wr<u32>(at, room);   // matrices of the objects in view
+  const u32 room = level ? 0x20000 : 0x10000, *cells = kCells; for (u32 at : {0x492A50u, 0x492A80u, 0x492A61u, 0x492A91u}) wr<u32>(at, room);   // matrices of the objects in view
   wr<u32>(0x48FB37, cells[level]); wr<u8>(0x4AEB90, (u8)(level == 2 ? -21 : level ? -13 : -6));   // reach of the ground's own textures, in squares of 250 units; where they fade
   for (u32 b = 0; b < 7; ++b) g_bands[b] = rd<float>(scene + 0x2B520 + 4 * b);
   g_near[0] = rd<float>(scene + 0x2B508); g_near[1] = rd<float>(scene + 0x2B50C); g_trees = rd<float>(scene + 0x2B518);
@@ -79,13 +94,45 @@ void hook_487a70(Cpu* c, GuestFn original) {
   }
   host_log("detail: view distance %d, soldiers %d, fog %d, shadow map %u%s", level, g_split ? 0 : config_int("soldier_detail"), config_int("fog_reach"), rd<u32>(0x40F009), g_split ? ", two players" : ""); wr<u32>(g_own + 0x2C, (u32)level); g_scene = scene; g_level = (u32)level; if (level) { const float r = g_room; g_room = 1; props(); g_room = r; } original(c); if (g_near[0] > 1 && g_trees > 1) props(); else g_scene = 0;
 }
-// Which squares of the map the camera sees. Far away the game's own drawing of that shape loses rows, so all of them count; the exact tests follow for each object.
-void hook_489500(Cpu* c, GuestFn original) { if (g_own && rd<u32>(g_own + 0x2C) && !g_split) memset(g_mem + (u32)(c->edx + 0x1574 + 0x80 * c->esi), 0xFF, 128); original(c); }
+// Which squares of the map the camera sees: 32 x 32 of 2500 units, one word per row (z), x from the highest bit down. The game draws the
+// triangle of its view into them, but past 44000 units its lines lose rows. Here every square counts that the triangle touches, with a wide
+// margin, as far as objects reach at the moment; the exact tests follow for each object. (Marking all squares works too, but then the game
+// walks through every object of the map: more than 1 ms a frame in Chang Ban on the Switch.)
+void hook_489500(Cpu* c, GuestFn original) {
+  if (g_own && rd<u32>(g_own + 0x2C) && !g_split) {
+    u32* row = (u32*)(g_mem + (u32)(c->edx + 0x1574 + 0x80 * c->esi)); float p[3][2];   // the triangle is in the frame of the caller: two far corners, then the camera
+    for (u32 i = 0; i < 3; ++i) p[i][0] = rd<float>(c->esp + 4 + 0x18 + 0x10 * i) - 80000, p[i][1] = rd<float>(c->esp + 4 + 0x20 + 0x10 * i) - 80000;
+    const float turn = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]), reach = rd<float>(g_scene + 0x2B53C) * 1.3f + 5000;
+    if (!(fabsf(turn) > 1e6f) || !(reach > 5000)) memset(row, 0xFF, 128);
+    else {
+      float e[3][3]; for (u32 i = 0; i < 3; ++i) { const float *a = p[i], *b = p[(i + 1) % 3], x = b[0] - a[0], z = b[1] - a[1], n = (turn > 0 ? 1.0f : -1.0f) / std::max(sqrtf(x * x + z * z), 1.0f); e[i][0] = -z * n; e[i][1] = x * n; e[i][2] = -(e[i][0] * a[0] + e[i][1] * a[1]); }
+      for (u32 j = 0; j < 32; ++j) {
+        u32 bits = 0; const float z = 2500 * (float)j + 1250, dz = z - p[2][1];
+        for (u32 i = 0; i < 32; ++i) { const float x = 2500 * (float)i + 1250, dx = x - p[2][0]; bool in = dx * dx + dz * dz < reach * reach; for (auto& k : e) in = in && k[0] * x + k[1] * z + k[2] > -6800; if (in) bits |= 0x80000000u >> i; }
+        row[j] |= bits;
+      }
+    }
+  }
+  original(c);
+}
 // Room for the matrices of one object. When there is none left, the game writes through a null pointer; here it gets a place nobody reads.
 void hook_48f5e0(Cpu* c, GuestFn original) {
   static u32 spare = 0; u32 record = c->edx; original(c); if (c->eax & 0xFF) return;
   if (!spare) { spare = guest_alloc(0x10000); host_log("detail: no room for the matrices of an object"); }
   wr<u32>(record + 0x28, spare);
+}
+
+// ---- who casts a shadow. The game's lists are first come, first served: 50 characters and 128 objects of the stage. In a crowd or among many
+// trees a near one is left out in one picture and not in the next. Characters: the nearest 50. Stage: all the 256 the list has room for.
+void hook_508970(Cpu* c, GuestFn original) {          // eax: the units, (unit); the caller keeps the distance as a number of 0 to 127
+  static u32 key[50]; const u32 list = c->eax + 0xF9E24, now = rd<u32>(c->esp + 0x1C), unit = rd<u32>(c->esp + 4); u32 n = 0, far = 0;
+  while (n < 50 && rd<u32>(list + 4 * n)) ++n;
+  if (n < 50) key[n] = now; else { for (u32 i = 1; i < 50; ++i) if (key[i] > key[far]) far = i; if (key[far] > now) key[far] = now, wr<u32>(list + 4 * far, unit); }
+  original(c);
+}
+void hook_495af0(Cpu* c, GuestFn original) {          // esi: the scene, edi: the view
+  const u32 at = c->esi + 0x2B55C, size = rd<u32>(at); if (size != 0x100 || c->edi) { original(c); return; }   // two players have smaller lists
+  wr<u32>(at, rd<u32>(c->esi + 0x27FF4) < 256 ? 0x200 : 0); original(c); wr<u32>(at, size);   // the game takes half of it, or all of it in a scene of the story
 }
 
 // ---- camera: (lens, angle, width / height, ...) once per camera and frame

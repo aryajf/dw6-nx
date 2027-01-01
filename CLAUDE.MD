@@ -26,7 +26,7 @@ Recompile statis DW6_WIN.exe (x86, D3D9) ke Switch homebrew (AArch64, deko3d). B
 - Setelah mengubah `emit.py` atau `guest.h`, jalankan `tools/difftest.sh` (juga dengan `a64`) sebelum build penuh.
 - Uji di PC dulu: `bash tools/build_host.sh 6`, lalu `tools/play.sh` (sesi berskrip dengan gambar, beberapa bisa paralel) atau `tools/cycle.sh`. Profil: `DW6_PROF=<detik>` + `tools/prof.py`.
 - GPU Switch tidak koheren dengan CPU: data yang ditulis CPU ke memori GPU baru aman dibaca setelah `DkInvalidateFlags_L2Cache` dengan `DkBarrier_Full`.
-- Tekstur satu sampel yang digambar GPU lalu dibaca shader tidak boleh memakai `DkImageFlags_HwCompression`: bloknya rusak di konsol (run16) dan PC tidak menunjukkannya.
+- `uam` salah menjadwalkan instruksi: penantian yang datang satu siklus setelah pembagian atau akar tidak berlaku, dan hasilnya kadang dibaca terlalu cepat, per blok 4x8 piksel. PC tidak menunjukkannya. `schedule()` di `shaderpack.py` memperbaikinya saat shader dikemas; setiap `.dksh` harus lewat sana.
 - Setelah mengubah `sm2glsl.py`, bangun ulang `build/shaders`, `build/shaders_run`, dan `shaders.pak`.
 - NRO untuk konsol: `DEKO=deko3d bash tools/build_nro.sh deko`. Tanpa argumen hasilnya memakai backend kosong.
 - `liveness.py`: alamat fungsi game yang hanya disebut di modul mod tidak boleh membuat fungsi itu dianggap berkonvensi standar; argumen SSE-nya hilang diam-diam (suara bisu, crash warhorse).
