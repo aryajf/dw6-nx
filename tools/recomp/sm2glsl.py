@@ -12,6 +12,8 @@ UAM = os.path.join(os.path.dirname(__file__), "../../toolchain/msys64/opt/devkit
 USAGE = ["position", "blendweight", "blendindices", "normal", "psize", "texcoord", "tangent", "binormal", "tessfactor", "positiont", "color", "fog", "depth", "sample"]
 CMP = {1: ">", 2: "==", 3: ">=", 4: "<", 5: "!=", 6: "<="}
 
+FLAT = set(open("build/mod/post_flat.txt").read().split()) if os.path.exists("build/mod/post_flat.txt") else set()   # passes over the whole picture: nothing to correct for depth
+
 
 def fnv(data):
     h = 0xCBF29CE484222325
@@ -26,6 +28,7 @@ def varying(usage, index):
 
 class Shader:
     def __init__(self, tok):
+        self.hash = fnv(struct.pack("<%dI" % len(tok), *tok))
         self.t, self.vs = tok, tok[0] >> 16 == 0xFFFE
         self.major = tok[0] >> 8 & 0xFF
         self.defb = set(); self.inputs, self.samplers, self.consts, self.outs, self.o3, self.varin = {}, {}, {}, {}, {}, {}
@@ -41,7 +44,7 @@ class Shader:
         n, ty = t & 0x7FF, (t >> 28 & 7) | (t >> 8 & 0x18)
         if ty == 0: self.temps.add(n); return "r%d" % n
         if ty == 1: return "v%d" % n if self.vs else self.pin("color", n) if self.major < 3 else "v%d" % n
-        if ty == 2: return "c[clamp(%s+%d,0,255)]" % (rel, n) if rel else "k%d" % n if n in self.consts else "c[%d]" % n
+        if ty == 2: return "c[%s+%d]" % (rel, n) if rel else "k%d" % n if n in self.consts else "c[%d]" % n
         if ty == 3: 
             if self.vs: self.addr = True; return "a0"
             return self.pin("texcoord", n)
@@ -158,7 +161,7 @@ class Shader:
             # Before SM3 the hardware limits the colour outputs to 0..1. Without that, strong highlights turn into white and blue noise.
             post = (["f%d=clamp(f%d,0.0,1.0);" % (k, k) for k in sorted(self.outs) if k < 2] if self.major < 3 else []) + ["oPos.xy+=half_pixel.xy*oPos.w;gl_Position=oPos;"]
         else:
-            h += ["layout(location=%d) in vec4 f%d;" % (k, k) for k in sorted(self.varin)]
+            h += ["layout(location=%d) %sin vec4 f%d;" % (k, "noperspective " if self.hash in FLAT else "", k) for k in sorted(self.varin)]
             h += ["layout(location=%d) out vec4 oC%d;" % (k, k) for k in sorted(self.outs)]
             h += ["layout(binding=%d) uniform sampler%s s%d;" % (n, k, n) for n, k in sorted(self.samplers.items())]
             h += ["layout(std140,binding=0) uniform PC{vec4 c[224];};", "layout(std140,binding=1) uniform PX{int alpha_func;float alpha_ref;uint bools;};"]
@@ -169,10 +172,50 @@ class Shader:
             if "vFace" in body: pre.append("float vFace=gl_FrontFacing?1.0:-1.0;")
             post = (["gl_FragDepth=oDepth;"] if "oDepth" in body else [])
         h += ["const vec4 k%d=vec4(%s);" % (n, ",".join(fl(x) for x in v)) for n, v in sorted(self.consts.items())]
-        h += ["float rcp_(float x){return x==0.0?3.4e38:1.0/x;}", "float rsq_(float x){return x==0.0?3.4e38:inversesqrt(abs(x));}", "float log_(float x){return x==0.0?-3.4e38:log2(abs(x));}", "float pow_(float x,float y){return pow(abs(x),y);}",
+        h += ["float rcp_(float x){return x==0.0?3.4e38:1.0/x;}", "float rsq_(float x){return min(inversesqrt(abs(x)),3.4e38);}", "float log_(float x){return x==0.0?-3.4e38:log2(abs(x));}", "float pow_(float x,float y){return pow(abs(x),y);}",
               "vec4 lit_(vec4 v){return vec4(1.0,max(v.x,0.0),v.x>0.0&&v.y>0.0?pow(v.y,clamp(v.w,-127.9961,127.9961)):0.0,1.0);}"]
         pre += ["vec4 r%d=vec4(0.0);" % n for n in sorted(self.temps)]
-        return "\n".join(h + ["void main(){"] + ["  " + x for x in pre] + self.body + ["  " + x for x in post] + ["}"]) + "\n"
+        return rows(gather("\n".join(h + ["void main(){"] + ["  " + x for x in pre] + self.body + ["  " + x for x in post] + ["}"]) + "\n"))
+
+
+# Bone matrices: c[a0.x+7] costs an addition and a shift for each of the 21 rows. As a second view of the same buffer that begins at register 7 it
+# is c_7[a0.x]: the distance goes into the instruction that reads, and all rows of a bone share one address.
+def rows(text):
+    n = sorted({int(x) for x in re.findall(r"\bc\[a0\.\w\+(\d+)\]", text)} - {0}); head = "layout(std140,binding=0) uniform VC{vec4 c[256];};"
+    if not n or head not in text: return text
+    text = re.sub(r"\bc\[(a0\.\w)\+(\d+)\]", lambda m: m[0] if m[2] == "0" else "c_%s[%s]" % (m[2], m[1]), text)
+    return text.replace(head, "\n".join([head] + ["layout(std140,binding=0) uniform VC%d{vec4 p_%d[%d];vec4 c_%d[%d];};" % (k, k, k, k, 256 - k) for k in n]))
+
+
+# The shadow test of the game reads four points of the shadow picture and mixes the four answers. The GPU of the Switch reads the four of them
+# at once (textureGather). The hardware rounds the place to 1/256 of a point before it picks the four: 1/512 more in the fraction changes over at
+# the same place.
+# The third byte of the distance counts as full: that is 1/65536 of the depth, always to the lit side, and saves one more read.
+GATHER = re.compile(r"""  r1\.x=\(r0\.xxxx\*(c\[\d+\])\.zzzz\+r0\.wwww\)\.x;
+  r1\.y=\(r0\.yyyy\*\1\.wwww\+r0\.wwww\)\.y;
+  r1\.xy=\(fract\(r1\)\)\.xy;
+  r0\.xy=\(r1\*\(-\1\)\+r0\)\.xy;
+  r0\.z=\(clamp\(r0\.zzzz,0\.0,1\.0\)\)\.z;
+  r2\.y=\(r0\.yyyy\)\.y;
+  r3\.xy=\(r0\+\1\)\.xy;
+  r2\.x=\(r3\.xxxx\)\.x;
+  r4\.x=\(r0\.xxxx\)\.x;
+  r4\.y=\(r3\.yyyy\)\.y;
+  r2=texture\((s\d),\(r2\)\.xy\);
+  r3=texture\(\2,\(r3\)\.xy\);
+  r4=texture\(\2,\(r4\)\.xy\);
+  r5=texture\(\2,\(r0\)\.xy\);
+(  r6=texture\(s0,\(f2\)\.xy\);
+)?  r2\.w=\(vec4\(dot\(\(r2\)\.xyz,\((k\d)\.wzyx\)\.xyz\)\)\)\.w;
+  r2\.y=\(vec4\(dot\(\(r4\)\.xyz,\(\4\.wzyx\)\.xyz\)\)\)\.y;
+  r2\.x=\(vec4\(dot\(\(r5\)\.xyz,\(\4\.wzyx\)\.xyz\)\)\)\.x;
+  r2\.z=\(vec4\(dot\(\(r3\)\.xyz,\(\4\.wzyx\)\.xyz\)\)\)\.z;
+""")
+def gather(text):
+    return GATHER.sub(lambda m: """  r1.xy=fract(r0.xy*%s.zw+(0.5+1.0/512.0));
+  r0.z=clamp(r0.z,0.0,1.0);
+%s  r2=(textureGather(%s,r0.xy,0)*%s.w+textureGather(%s,r0.xy,1)*%s.z+%s.y).wxyz;
+""" % (m[1], m[3] or "", m[2], m[4], m[2], m[4], m[4]), text)
 
 
 def build(item):

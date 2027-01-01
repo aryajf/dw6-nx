@@ -142,6 +142,7 @@ struct D9 : NullGpu {
     for (u32 i = 0; i < 16; ++i) if (auto& q = s.stream[i]; q.vb) fprintf(trace, " s%u:%s/%x/%u st%u off%u rev%u%s", i, q.vb->usage & 0x200 ? "dyn" : "static", q.vb->guest, q.vb->size, q.stride, q.offset, q.vb->rev, q.vb->dirty ? " dirty" : "");
     for (u32 i = 0; i < 16; ++i) if (s.tex[i]) fprintf(trace, " t%u:%ux%u f%x m%u%s%s", i, s.tex[i]->w, s.tex[i]->h, s.tex[i]->format, s.tex[i]->mips, s.tex[i]->usage & 3 ? " target" : "", s.tex[i] == ms_owner(s.rt[0]) ? " READS ITS OWN TARGET" : "");
     IDirect3DSurface9 *a = nullptr, *m = nullptr; D3DLOCKED_RECT k; ++trace_n;
+    for (u32 i = 0; i < 16; ++i) if (D3dRes* q = s.tex[i]; q && q->usage & 1 && q->w == q->h) fprintf(trace, " map t%u wrap %u,%u border %x filter %u", i, s.samp[i][1], s.samp[i][2], s.samp[i][4], s.samp[i][5]), picture(q);
     if (tr[2] && s.rt[0] && s.rt[0]->w == w && s.rt[0]->h == h && (a = surface(s.rt[0])) && SUCCEEDED(d->CreateOffscreenPlainSurface(w, h, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &m, nullptr)) && SUCCEEDED(d->GetRenderTargetData(a, m)) && SUCCEEDED(m->LockRect(&k, nullptr, D3DLOCK_READONLY))) {
       std::vector<u32> px; for (u32 y = 0; y < tr[3]; ++y) for (u32 i = 0; i < tr[2]; ++i) px.push_back(((u32*)((u8*)k.pBits + (tr[1] + y) * k.Pitch))[tr[0] + i] & 0xFFFFFF);
       m->UnlockRect();
@@ -158,16 +159,36 @@ struct D9 : NullGpu {
     if (!s.vs && s.stream[0].stride == 28 && s.stream[0].vb && x.num_vertices == 4) { fprintf(trace, "        view %u,%u %ux%u quad", s.viewport[0], s.viewport[1], s.viewport[2], s.viewport[3]); D3dRes* v = s.stream[0].vb; for (u32 i = 0; i < 4; ++i) { const float* f = (const float*)(g_mem + v->mem + s.stream[0].offset + (x.base + x.min_index + i) * 28); fprintf(trace, " (%g %g %g | %g %g)", f[0], f[1], f[2], f[5], f[6]); } fprintf(trace, "\n"); }
     if (s.vs && s.stream[0].stride == 44 && x.vertices > 500) for (u32 r = 4; r < 40; ++r) fprintf(trace, "        c%u %g %g %g %g\n", r, s.vsf[r][0], s.vsf[r][1], s.vsf[r][2], s.vsf[r][3]);
   }
+  u32 draws_now = 0;
+  void picture(D3dRes* q) {   // a shadow map that is read for the first time: as it is, in shots/map<size>.bmp
+    static u64 done = 0; if (done == frames) return; done = frames; IDirect3DSurface9 *a = nullptr, *m = nullptr; if (IDirect3DBaseTexture9* b = texture(q)) ((IDirect3DTexture9*)b)->GetSurfaceLevel(0, &a); D3DLOCKED_RECT k; D3DSURFACE_DESC e; if (!a || FAILED(a->GetDesc(&e))) { drop(a); return; }
+    if (SUCCEEDED(d->CreateOffscreenPlainSurface(e.Width, e.Height, e.Format, D3DPOOL_SYSTEMMEM, &m, nullptr)) && SUCCEEDED(d->GetRenderTargetData(a, m)) && SUCCEEDED(m->LockRect(&k, nullptr, D3DLOCK_READONLY))) {
+      BITMAPFILEHEADER f{0x4D42, 54 + e.Width * e.Height * 4, 0, 0, 54}; BITMAPINFOHEADER b{40, (LONG)e.Width, -(LONG)e.Height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+      if (FILE* o = fopen((plat_write_root() + "shots/map" + std::to_string(e.Width) + ".bmp").c_str(), "wb")) { fwrite(&f, 14, 1, o); fwrite(&b, 40, 1, o); for (u32 y = 0; y < e.Height; ++y) fwrite((u8*)k.pBits + y * k.Pitch, 4, e.Width, o); fclose(o); }
+      m->UnlockRect();
+    }
+    drop(m); drop(a);
+  }
   void trace_frame() {
     static const char* e = getenv("DW6_TRACE"); if (trace) { fclose(trace); trace = nullptr; host_log("gpu: trace.txt written, %u draws, %.1f screens of pixels", trace_n, (double)trace_px / (w * h)); }
-    if (!e || frames + 1 != strtoull(e, nullptr, 10)) return;
-    sscanf(e, "%*u,%u,%u,%u,%u", &tr[0], &tr[1], &tr[2], &tr[3]); trace_n = 0; trace = fopen((plat_write_root() + "trace.txt").c_str(), "w");
+    static u32 busy = 0; static bool full = false; busy += full = draws_now > 250; draws_now = 0;
+    if (!e || (*e == 'b' ? !full || busy != strtoul(e + 1, nullptr, 10) : frames + 1 != strtoull(e, nullptr, 10))) return;   // b<n>: the n-th picture of a battle
+    sscanf(e + (*e == 'b'), "%*u,%u,%u,%u,%u", &tr[0], &tr[1], &tr[2], &tr[3]); trace_n = 0; trace = fopen((plat_write_root() + "trace.txt").c_str(), "w");
+  }
+  u32 reach(const D3dState& s, const D3dDraw& x, bool both = false) {   // the points it would have if nothing were in front of it
+    static D3dState a; a = s; a.rs[23] = 8; a.rs[14] = a.rs[168] = a.rs[15] = a.rs[52] = 0; if (both) a.rs[22] = 1;
+    IDirect3DQuery9* q = nullptr; DWORD px = 0; if (!d || FAILED(d->CreateQuery(D3DQUERYTYPE_OCCLUSION, &q))) return 0;
+    q->Issue(D3DISSUE_BEGIN); draw_one(a, x); q->Issue(D3DISSUE_END); while (q->GetData(&px, 4, D3DGETDATA_FLUSH) == S_FALSE) {} q->Release(); return px;
   }
   void draw(const D3dState& s, const D3dDraw& x) override {
-    IDirect3DQuery9* q = nullptr; if (trace && d && SUCCEEDED(d->CreateQuery(D3DQUERYTYPE_OCCLUSION, &q))) q->Issue(D3DISSUE_BEGIN);
-    draw_one(s, x); if (!trace) return;
+    if (x.n_gone && x.gone) {               // DW6_CULLCHECK: nothing of what cull.h leaves out may have a point
+      static const bool check = getenv("DW6_CULLCHECK"); if (check) { D3dDraw g = x; g.parts = x.gone; g.n_parts = x.n_gone; g.n_gone = 0; static u64 n = 0, bad = 0; static u32 told = 0; const u32 px = reach(s, g, true); ++n; if (px && ++bad && told++ < 40) host_log("cull: %u points lost, vs %016llx prim %u verts %u start %u bool %x", px, (unsigned long long)shader_hash(s.vs->code), x.prim, x.vertices, x.start, s.vsb); if (n % 20000 == 0) host_log("cull: %llu draws checked, %llu wrong", (unsigned long long)n, (unsigned long long)bad); }
+      if (!x.n_parts) return;
+    }
+    const u32 open = trace && s.vs ? reach(s, x) : 0; IDirect3DQuery9* q = nullptr; if (trace && d && SUCCEEDED(d->CreateQuery(D3DQUERYTYPE_OCCLUSION, &q))) q->Issue(D3DISSUE_BEGIN);
+    ++draws_now; draw_one(s, x); if (!trace) return;
     DWORD px = 0; if (q) { q->Issue(D3DISSUE_END); while (q->GetData(&px, 4, D3DGETDATA_FLUSH) == S_FALSE) {} q->Release(); }
-    fprintf(trace, "%8lu px ", px); trace_px += px; traced(s, x);
+    fprintf(trace, "%8lu px ", px); if (s.vs) fprintf(trace, "%8u open ", open); trace_px += px; traced(s, x);
   }
   void draw_one(const D3dState& s, const D3dDraw& x) {
     NullGpu::draw(s, x); if (!d) return;
@@ -192,7 +213,9 @@ struct D9 : NullGpu {
       check(x.indexed ? d->DrawIndexedPrimitiveUP((D3DPRIMITIVETYPE)x.prim, x.min_index, x.num_vertices, x.count, g_mem + x.up_indices, (D3DFORMAT)x.up_index_format, g_mem + x.up_vertices, x.up_stride) : d->DrawPrimitiveUP((D3DPRIMITIVETYPE)x.prim, x.count, g_mem + x.up_vertices, x.up_stride), "DrawPrimitiveUP"); return;
     }
     for (u32 i = 0; i < 16; ++i) { auto& q = s.stream[i]; d->SetStreamSource(i, q.vb ? buffer<IDirect3DVertexBuffer9>(q.vb) : nullptr, q.offset, q.stride); d->SetStreamSourceFreq(i, q.freq ? q.freq : 1); }
-    if (x.indexed) { if (!s.ib) return; d->SetIndices(buffer<IDirect3DIndexBuffer9>(s.ib)); check(d->DrawIndexedPrimitive((D3DPRIMITIVETYPE)x.prim, x.base, x.min_index, x.num_vertices, x.start, x.count), "DrawIndexedPrimitive"); }
+    if (x.indexed) { if (!s.ib) return; d->SetIndices(buffer<IDirect3DIndexBuffer9>(s.ib)); 
+      if (!x.n_parts) check(d->DrawIndexedPrimitive((D3DPRIMITIVETYPE)x.prim, x.base, x.min_index, x.num_vertices, x.start, x.count), "DrawIndexedPrimitive");
+      for (u32 i = 0; i < x.n_parts; ++i) check(d->DrawIndexedPrimitive((D3DPRIMITIVETYPE)x.prim, x.base, x.min_index, x.num_vertices, x.start + x.parts[i].start, x.prim == 5 ? x.parts[i].count - 2 : x.parts[i].count / 3), "DrawIndexedPrimitive"); }
     else check(d->DrawPrimitive((D3DPRIMITIVETYPE)x.prim, x.start, x.count), "DrawPrimitive");
   }
   void clear(const D3dState& s, u32 flags, u32 color, float z, u32 st) override {

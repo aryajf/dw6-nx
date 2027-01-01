@@ -7,10 +7,11 @@
 #include <cstddef>
 #include <cstring>
 #include <mutex>
+#include "cull.h"
 #include "gpu.h"
 
 namespace {
-struct Twin { D3dRes r; u32 mem = 0; bool whole = false; u64 epoch = 0; u32 rev = 0, lo = 0, hi = 0; };   // all but r belongs to the game thread
+struct Twin { D3dRes r; u32 mem = 0; bool whole = false; u64 epoch = 0; u32 rev = 0, lo = 0, hi = 0, serial = 0; cull::Meshes meshes; bool varies = false; };   // all but r and meshes (cull.h) belongs to the game thread
 enum Type : u32 { Skip, Blob, Range, Level, Sync, Draw, Clear, Copy, Release, Init, Back, Present };
 struct Rec { u32 size; Type type; };
 struct RangeRec : Rec { Twin* t; u32 mem, lo, hi; };                    // buffer contents; mem as if the buffer began there
@@ -31,7 +32,7 @@ struct Async : Gpu {
   // positions count bytes since the start; the game thread writes at head, the render thread reads at done
   u64 pos = 0, floor = 0, epoch = 1, shown = 0, old_shown = 0; u32 since = 0, rs_rev = 0;
   alignas(64) std::atomic<u64> head{0}; alignas(64) std::atomic<u64> done{0}; std::atomic<u64> freed{0}, want{~0ull}; std::atomic<bool> asleep{false};
-  std::mutex m; std::condition_variable work, idle; D3dState T{}; u64 busy = 0; u32 frames = 0;
+  std::mutex m; std::condition_variable work, idle; D3dState T{}; u64 busy = 0; u32 frames = 0; cull::Cutter cutter;
 
   Async(Gpu* g, u32 r) : in(g), ring(r), base(g_mem + r) { T.vs_rev = T.ps_rev = T.rs_rev = 1; for (auto& x : T.stream) x.freq = 1; }
 
@@ -56,7 +57,7 @@ struct Async : Gpu {
   }
   Twin* twin(D3dRes* r) {
     if (r->twin) return (Twin*)r->twin;
-    Twin* t = new Twin; D3dRes& q = t->r; r->twin = t; t->mem = r->mem;
+    static u32 serial = 0; Twin* t = new Twin; t->serial = ++serial; D3dRes& q = t->r; r->twin = t; t->mem = r->mem;
     q.type = r->type; q.guest = r->guest; q.usage = r->usage; q.format = r->format; q.pool = r->pool; q.w = r->w; q.h = r->h; q.size = r->size; q.mem = r->mem; q.mips = r->mips; q.sub = r->sub; q.samples = r->samples; q.gw = r->gw; q.gh = r->gh; q.haze = r->haze; q.sized = r->sized; q.whole = r->whole;
     q.code = r->code; q.levels = r->levels; for (auto& l : q.levels) l.mem = 0, l.dirty = l.locked = false; q.dirty = false; q.parent = r->parent ? &twin(r->parent)->r : nullptr; return t;
   }
@@ -143,13 +144,18 @@ struct Async : Gpu {
     T.tex_on = q->tex_on; T.stream_on = q->stream_on; T.freq_on = q->freq_on;
     for (u32 k = 0; k < 2; ++k) if (q->hi[k] > q->lo[k]) { take((k ? T.psf : T.vsf)[q->lo[k]], 16u * (q->hi[k] - q->lo[k])); ++(k ? T.ps_rev : T.vs_rev); }
   }
+  void visible(const D3dDraw& d) {
+    D3dRes* vb = T.stream[0].vb; const cull::Result c = cutter.cut(T, d, vb && !((Twin*)vb)->varies && !(T.ib && ((Twin*)T.ib)->varies) ? &((Twin*)vb)->meshes : nullptr, T.ib ? ((Twin*)T.ib)->serial : 0, T.vs ? ((Twin*)T.vs)->serial : 0); if (c.all) return in->draw(T, d);
+    if (!c.n && !cutter.check) return;
+    D3dDraw o = d; o.parts = c.parts; o.n_parts = c.n; o.gone = c.gone; o.n_gone = c.n_gone; in->draw(T, o);
+  }
   void one(const Rec* r) {
     switch (r->type) {
       case Skip: case Blob: break;
-      case Range: { auto* q = (const RangeRec*)r; D3dRes& t = q->t->r; u32 own = t.mem; t.mem = q->mem; t.dirty_lo = q->lo; t.dirty_hi = q->hi; t.dirty = true; ++t.rev; in->sync(&t); t.dirty = false; if (!(t.usage & 0x200)) t.mem = own; break; }
+      case Range: { auto* q = (const RangeRec*)r; D3dRes& t = q->t->r; u32 own = t.mem; t.mem = q->mem; t.dirty_lo = q->lo; t.dirty_hi = q->hi; t.dirty = true; ++t.rev; if (!q->t->meshes.empty()) q->t->varies = true, q->t->meshes.clear(); in->sync(&t); t.dirty = false; if (!(t.usage & 0x200)) t.mem = own; break; }   // a mesh of it would keep the boxes of other contents
       case Level: { auto* q = (const LevelRec*)r; auto& l = q->t->r.levels[q->level]; l.mem = q->mem; l.dirty = q->t->r.dirty = true; break; }
       case Sync: { D3dRes& t = ((const TwinRec*)r)->t->r; in->sync(&t); t.dirty = false; for (auto& l : t.levels) l.dirty = false; break; }
-      case Draw: { auto* q = (const DrawRec*)r; apply(q); in->draw(T, q->d); break; }
+      case Draw: { auto* q = (const DrawRec*)r; apply(q); visible(q->d); break; }
       case Clear: { auto* q = (const DrawRec*)r; apply(q); in->clear(T, q->flags, q->color, q->z, q->stencil); break; }
       case Copy: { auto* q = (const CopyRec*)r; in->copy(q->a, q->has_a ? q->ar : nullptr, q->b, q->has_b ? q->br : nullptr, q->linear); break; }
       case Release: { Twin* t = ((const TwinRec*)r)->t; in->release(&t->r); delete t; break; }
@@ -169,7 +175,7 @@ struct Async : Gpu {
       const Rec* r = (const Rec*)(base + at % kRing); u32 size = r->size; bool end = r->type == Present;
       if (end) busy += plat_ticks() - t0;
       one(r); at += size;
-      if (end) { t0 = plat_ticks(); freed.store(at, std::memory_order_release); if (++frames % 300 == 0) { host_log("render thread: %.2f ms per frame", (double)busy * 1000 / (double)plat_tick_rate() / 300); busy = 0; } }
+      if (end) { t0 = plat_ticks(); freed.store(at, std::memory_order_release); if (++frames % 300 == 0) { host_log("render thread: %.2f ms per frame, %.0fk of %.0fk indices outside the view", (double)busy * 1000 / (double)plat_tick_rate() / 300, (double)cutter.left / 300e3, (double)cutter.seen / 300e3); busy = cutter.left = cutter.seen = 0; } }
       done.store(at); if (at >= want.load()) { std::lock_guard l(m); idle.notify_all(); }
     }
   }

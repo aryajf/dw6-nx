@@ -30,6 +30,7 @@ static std::map<std::string, int>& config() {
       {"cheat_horse", 0, "1 makes every horse won after a battle one of the best: heavenly physique, grows in everything"}, {"cheat_weapon", 0, "1 gives every weapon won after a battle attack 100 and four abilities"},
       {"cheat_officers", 0, "1 unlocks every officer of the original game, for Free Mode and Musou Mode, when a save is read; they stay unlocked in it"},
       {"button_icons", 1, "buttons shown in the menus: 1 Nintendo Switch, 2 PlayStation, 3 Xbox, 0 keyboard keys (also in the menu)"},
+      {"skip_unseen", 1, "1 leaves out the parts of models and ground that are outside the picture, which looks the same and saves the GPU work"},
       {"render_thread", 1, "1 prepares the drawing on a second core, 0 on the core of the game"},
       {"show_fps", 1, "1 shows the frame rate, the time per frame and the CPU time of the game (also in the menu: + and - together)"}, {"rumble", 50, "strength of the rumble, 0 to 100 (also in the menu)"},
       {"profile", 1, "1 writes prof/*.txt for finding slow code; costs about 1% speed"}};

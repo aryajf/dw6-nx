@@ -360,7 +360,7 @@ struct Deko : Gpu {
     dkCmdBufBindVtxBuffers(c, 0, vb, nb);
     if (last_rs != s.rs_rev) { state(s); last_rs = s.rs_rev; }
     static const DkPrimitive pr[] = {DkPrimitive_Triangles, DkPrimitive_Points, DkPrimitive_Lines, DkPrimitive_LineStrip, DkPrimitive_Triangles, DkPrimitive_TriangleStrip, DkPrimitive_TriangleFan}; DkPrimitive p = pr[d.prim < 7 ? d.prim : 4];
-    if (d.indexed) { dkCmdBufBindIdxBuffer(c, xf, ia); dkCmdBufDrawIndexed(c, p, d.vertices, instances, 0, vbase, 0); } else dkCmdBufDraw(c, p, d.vertices, instances, first, 0);
+    if (d.indexed) { dkCmdBufBindIdxBuffer(c, xf, ia); if (!d.n_parts) dkCmdBufDrawIndexed(c, p, d.vertices, instances, 0, vbase, 0); else for (u32 i = 0; i < d.n_parts; ++i) dkCmdBufDrawIndexed(c, p, d.parts[i].count, instances, d.parts[i].start, vbase, 0); } else dkCmdBufDraw(c, p, d.vertices, instances, first, 0);
   }
   DkGpuAddr dynamic(D3dRes* r, u32 a, u32 n) {   // the same range is often drawn again for shadows and other passes
     Buf* b = (Buf*)r->gpu; if (!b) r->gpu = b = new Buf;

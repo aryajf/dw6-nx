@@ -47,6 +47,17 @@ Teruji di PC, **belum dikonfirmasi di konsol**:
 - Challenges bisa dinyalakan (mythic dan kuda raja terpasang); menyelesaikan satu tantangan sampai hadiahnya keluar belum diuji.
 - Menu dalam empat bahasa (`lang.cpp`). Teks game sendiri tetap Inggris.
 
+## Setelah run21 dan run22
+
+Handheld, Xia Pi dan Yellow Turban dengan kerumunan: 46-58 fps, GPU 17-22 ms pada adegan 70%. 46 frame yang diukur per pass: waktu adegan = 4,5 ms + 2,0 ms per 100 ribu indeks; jumlah draw tidak berpengaruh. Semua perubahan di bawah baru diuji di PC.
+
+- `runtime/src/cull.h` (thread render): setiap draw dari 14 vertex shader yang dikenal dipotong per 48 segitiga dengan kotaknya sendiri (tulang untuk prajurit); yang di luar layar tidak digambar. 25-31% indeks terbuang. `DW6_CULLCHECK=1` di PC menggambar yang dibuang dan menghitung titiknya: harus 0. Saklar: `skip_unseen` di `dw6-nx.ini`. Vertex shader baru: tambahkan ke `kShaders`. Buffer yang berubah setelah dipakai tidak dipotong.
+- Penajam pindah dari layar penuh (MixPS, 2,8 ms; kesalahan saya di rilis lalu, sebelumnya 0,9) ke pass cahaya terakhir pada ukuran adegan (`CrispGlowPS`).
+- SMAA: tetangga dihitung di pixel shader, dan bobot hanya dihitung kalau ada tepi.
+- Uji bayangan: empat bacaan menjadi dua `textureGather` (`gather()` di `sm2glsl.py`).
+- Matriks tulang: pandangan kedua atas buffer yang sama (`rows()`), 37 instruksi lebih sedikit per simpul prajurit.
+- **Belum selesai:** dua garis bayangan panjang yang muncul saat karakter berjalan (Xia Pi, Cao Pi berkuda). Bukan pohon menurut user; percobaan di pohon dibatalkan.
+
 ## Setelah run19 dan run20
 
 Bintik dan kabut putih di pencahayaan dinamis hilang di konsol (run19). Yang dikerjakan sesudahnya, baru teruji di PC:

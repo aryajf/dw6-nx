@@ -29,6 +29,7 @@ Recompile statis DW6_WIN.exe (x86, D3D9) ke Switch homebrew (AArch64, deko3d). B
 - Gambar dengan beberapa sampel (`ms_clear`, `ms_whole`, `ms_back` di `gpu.h`): warna dan kedalaman harus sama jumlah sampelnya, kalau tidak pass itu berjalan tanpa uji kedalaman. Nama dan bar nyawa digambar setelah gambar akhir cahaya, dan cermin air memakai buffer kedalaman adegan. Uji dengan `antialiasing=0 dynamic_lighting=0` (0 berarti menyala).
 - `uam` membuka setiap putaran sampai batasnya: batasi jumlah putaran di HLSL (`tools/post_shaders.py`).
 - `uam` salah menjadwalkan instruksi: penantian yang datang satu siklus setelah pembagian atau akar tidak berlaku, dan hasilnya kadang dibaca terlalu cepat, per blok 4x8 piksel. PC tidak menunjukkannya. `schedule()` di `shaderpack.py` memperbaikinya saat shader dikemas; setiap `.dksh` harus lewat sana.
+- `runtime/src/cull.h` membuang bagian draw di luar layar; kotaknya meniru hitungan posisi di vertex shader. Setelah mengubahnya, uji dengan `DW6_CULLCHECK=1`: log harus bilang `0 wrong`.
 - Setelah mengubah `sm2glsl.py`, bangun ulang `build/shaders`, `build/shaders_run`, dan `shaders.pak`.
 - NRO untuk konsol: `DEKO=deko3d bash tools/build_nro.sh deko`. Tanpa argumen hasilnya memakai backend kosong.
 - `liveness.py`: alamat fungsi game yang hanya disebut di modul mod tidak boleh membuat fungsi itu dianggap berkonvensi standar; argumen SSE-nya hilang diam-diam (suara bisu, crash warhorse).

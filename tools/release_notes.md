@@ -30,6 +30,7 @@ Rilis pertama Dynasty Warriors 6 untuk Nintendo Switch (homebrew, Atmosphere).
 - Bayangan pohon dan bendera yang muncul tiba-tiba saat kamera berputar.
 - Pantulan air saat ANTI-ALIASING menyala: benda di belakang tidak lagi tergambar di depan.
 - Resolusi adegan: FXAA atau SMAA sekarang menggantikan ANTI-ALIASING (tidak dihitung dua kali), SMAA jauh lebih ringan, resolusi berubah dalam langkah kecil, dan gambar yang diperbesar dipertajam.
+- Framedrop di kerumunan (Xia Pi, Yellow Turban): bagian model dan tanah di luar layar tidak lagi digambar, dan bayangan, penajam, SMAA, serta animasi prajurit lebih ringan untuk GPU. Kualitas gambar tidak diturunkan.
 - Draw Distance tinggi lebih ringan untuk CPU.
 - Saat pertempuran terlalu ramai, objek dan prajurit yang jauh disederhanakan sementara, juga di setelan normal; animasi tulang lebih ringan.
 - Cheat buka semua perwira sekarang benar-benar membuka semuanya, di Free Mode dan Musou Mode.

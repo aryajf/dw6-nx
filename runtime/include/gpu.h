@@ -70,7 +70,11 @@ inline void post_sizes(const D3dState& s, float sx, float sy) {
   D3dState& t = const_cast<D3dState&>(s); const D3dRes* r = s.tex[0]; float w = (float)r->w * Scale::x(r), h = (float)r->h * Scale::y(r), v[4] = {1 / w, 1 / h, w, h}, o[4] = {sx, sy, 0, 0};
   memcpy(t.vsf[0], o, 16); memcpy(t.vsf[1], v, 16); memcpy(t.psf[0], v, 16); ++t.vs_rev; ++t.ps_rev;
 }
-struct D3dDraw { u32 prim, count, start; i32 base; bool indexed; u32 min_index, num_vertices; u32 vertices, up_vertices, up_stride, up_indices, up_index_format; };
+struct D3dPart { u32 start, count; };       // indices, counted from D3dDraw::start
+struct D3dDraw {
+  u32 prim, count, start; i32 base; bool indexed; u32 min_index, num_vertices; u32 vertices, up_vertices, up_stride, up_indices, up_index_format;
+  const D3dPart* parts; u32 n_parts; const D3dPart* gone; u32 n_gone;   // from cull.h. parts: only these are drawn; gone: what was left out, for the check
+};
 
 struct Gpu {
   virtual ~Gpu() {}
