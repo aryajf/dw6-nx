@@ -24,7 +24,7 @@ const Row kGraphics[] = {
   {"Draw Distance", "draw_distance", "Buildings, trees and ground stay detailed further away. One player. Costs CPU and GPU time.", 0, 2, 1, "Normal|Far|Very Far", kBattle},
   {"Soldier Detail", "soldier_detail", "Soldiers keep their fine model and appear further away. One player. Costs CPU and GPU time.", 0, 2, 1, "Normal|High|Highest", kLive},
   {"Fog Distance", "fog_reach", "Moves the end of the fog, so you see further into the battlefield.", 0, 3, 1, "Normal|1.5x|2x|3x", kBattle},
-  {"Shadow Sharpness", "shadow_size", "Finer edges of the shadows. Costs GPU time.", 0, 3, 1, "Normal|Sharp|Sharpest|Ultra", kBattle},
+  {"Shadow Sharpness", "shadow_size", "Finer edges of the shadows. Costs GPU time.", 0, 2, 1, "Normal|Sharp|Sharpest", kBattle},
   {"Steady Shadows", "shadow_steady", "The edges of the shadows no longer flicker while the camera moves.", 0, 1, 1, OnOff, kLive},
   {"Camera View", "camera_view", "How much of the battle the camera shows. A wider view draws more.", 0, 4, 1, "Near|Normal|Wide|Wider|Widest", kLive},
 };

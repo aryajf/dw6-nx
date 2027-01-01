@@ -22,7 +22,7 @@ static std::map<std::string, int>& config() {
       {"edge_smoothing", 0, "smooths the edges of the 3D picture without extra samples: 0 off, 1 FXAA (light), 2 SMAA (sharper, more work for the GPU)"}, {"movie_sharpness", 0, "sharpens the movies: 0 off, 1 light, 2 strong"},
       {"camera_view", 1, "how much the battle camera sees: 0 near, 1 normal, 2 wide, 3 wider, 4 widest"}, {"draw_distance", 0, "buildings and trees are drawn from further away (one player, from the next battle): 0 normal, 1 far, 2 very far"},
       {"soldier_detail", 0, "soldiers keep their fine model and stay visible further away (one player): 0 normal, 1 high, 2 highest"}, {"fog_reach", 0, "where the fog of a battle ends (from the next battle): 0 normal, 1 1.5 times as far, 2 twice, 3 three times"},
-      {"shadow_size", 0, "size of the shadow picture (from the next battle): 0 1024, 1 1536, 2 2048, 3 3072"}, {"shadow_steady", 0, "1 stops the edges of the shadows from flickering while the camera moves"},
+      {"shadow_size", 0, "size of the shadow picture (from the next battle): 0 1024, 1 1536, 2 2048"}, {"shadow_steady", 0, "1 stops the edges of the shadows from flickering while the camera moves"},
       {"language", 0, "language of the menus of this port: 0 English, 1 Bahasa Indonesia, 2 Japanese, 3 Chinese"},
       {"invert_camera_x", 0, "1 turns the camera the other way"}, {"invert_camera_y", 0, "1 swaps up and down"},
       {"renbu_aura", 1, "1 shows the glow around the player at Renbu rank 1 to 3, 0 hides it"}, {"transform", 0, "the officer turns into the evolved outfit: 0 never, 1 in a Musou attack, 2 also while a Tome works, 3 with the first press of the Musou button when the gauge is full"},

@@ -138,7 +138,6 @@ Tidak relevan di Switch: HDR, ultrawide, mode jendela, battle di atas 60 fps, du
 - Penanganan exception C++ (`RaiseException`, `RtlUnwind`) belum ada.
 
 ## Setelah run23
-- Garis bayangan panjang: bentuknya bergerigi seperti duri gada Xiahou Dun, mulai dari gada. Dugaan: shader bayangan berkulit (`48a06185...`) hanya mendeklarasikan 96 register matriks (32 tulang); bone di atas itu membaca register sisa di PC, tapi sampah dari ring buffer di Switch. `deko_gpu.cpp`: shader dengan pengalamatan relatif selalu mendapat 256 register. Tidak muncul di PC, jadi belum terbukti; cek run24.
-- Tab Challenges (`options.cpp`, `tools/challenges_gen.py` membaca tabel mod, hanya baca) dan terjemahannya di `lang.cpp` antara tanda `challenges`; teks dirangkai saat digambar (kode `\x01` di `tr()`). Overlay + dan − sekarang bisa menggulir.
+- Tab Challenges (`options.cpp`, `tools/challenges_gen.py` membaca tabel mod, hanya baca) dan terjemahannya di `lang.cpp` antara tanda `challenges`; teks dirangkai saat digambar (kode `\x01` di `tr()`). Overlay + dan - sekarang bisa menggulir.
 - Cheat `cheat_stages`: 45 catatan skenario di +0x2640, byte +0x10.
-- `shadow_size` 3 = 3072 (pilihan). Biaya GPU di konsol belum diukur.
+- Belum dikerjakan: garis bayangan panjang dari senjata (Xiahou Dun, gada). Dugaan: shader bayangan berkulit `48a06185...` mendeklarasikan hanya 96 register matriks; bone di atasnya membaca sampah di Switch (`deko_gpu.cpp`, `consts = 256` untuk shader relatif). Perbaikan itu dan `shadow_size` 3 (3072) dibatalkan atas permintaan user.

@@ -268,7 +268,7 @@ struct Deko : Gpu {
         const u8 *b = (const u8*)&r->code[p + 2], *end = (const u8*)(&r->code[p] + 1 + ((r->code[p] >> 16) & 0x7FFF)); auto u = [&](u32 o) { u32 v = 0; if (b + o + 4 <= end) memcpy(&v, b + o, 4); return v; };
         for (u32 i = 0, n = u(12), at = u(16); i < n; ++i, at += 20) if ((u(at + 4) & 0xFFFF) == 2) top = std::max(top, (u(at + 4) >> 16) + (u(at + 8) & 0xFFFF));
       }
-      (void)top; s->consts = 256;             // the whole table: the game may index beyond what the shader declares (a weapon bone of a skinned shadow); Direct3D 9 then reads the registers as they stand, so the copy has to hold them all
+      s->consts = top ? std::max(top, s->consts) : 256;
     }
     s->consts = std::min(s->consts, 256u);
     for (size_t p = 1; p < r->code.size() && r->code[p] != 0xFFFF;) {

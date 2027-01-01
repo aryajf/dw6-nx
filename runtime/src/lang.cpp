@@ -33,7 +33,7 @@ const Text kTexts[] = {
   {"Far", "Jauh", "遠い", "远"},
   {"Very Far", "Sangat Jauh", "とても遠い", "很远"},
   {"Sharp", "Tajam", "鮮明", "清晰"},
-  {"Sharpest", "Paling Tajam", "最も鮮明", "最清晰"}, {"Ultra", "Ultra", "ウルトラ", "超高"},
+  {"Sharpest", "Paling Tajam", "最も鮮明", "最清晰"},
   {"Near", "Dekat", "近い", "近"},
   {"Wide", "Lebar", "広い", "宽"},
   {"Wider", "Lebih Lebar", "より広い", "更宽"},
