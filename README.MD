@@ -4,6 +4,44 @@ Port native Dynasty Warriors 6 (PC) + mod DW6 Overhaul 2.0 ke Nintendo Switch ho
 
 **Status v1.0: jalan di Switch dengan movie bersuara dan fitur mod. Pertempuran di run10 (720p) rata-rata 59,6 fps, terendah 55,2. Menu utama sudah jalan di konsol (run12, run13). Opsi gambar, aura, senjata, cheat, bahasa, dan perbaikan setelah run15 baru teruji di PC.** Rincian per tahap ada di [PLAN.MD](PLAN.MD).
 
+## Fitur
+
+### Versi Switch
+
+- **Native:** kode x86 game diterjemahkan ke AArch64 dan grafisnya memakai deko3d, tanpa emulator. Target 60 fps, 720p di handheld atau 1080p di dock. Di kerumunan besar fps masih bisa turun di bawah 60.
+- **Menu utama:** Start Game, Settings, Update Game (versi terbaru dari GitHub), dan Exit Game, dengan musik dan layar loading. Bahasa Inggris, Indonesia, Jepang, dan Cina; teks di dalam game tetap Inggris.
+- **Kontrol:** 1 atau 2 pemain dengan layar terbagi, Joy-Con atau Pro Controller, ikon tombol Nintendo, PlayStation, Xbox, atau keyboard, kekuatan getar, dan arah kamera yang bisa dibalik. Tombol + dan - bersamaan membuka menu cepat saat bermain.
+- **Grafis:** resolusi dinamis, FXAA, SMAA, atau anti-aliasing 2x/4x, Dynamic Lighting, bayangan dinamis, jarak pandang, detail prajurit, jarak kabut, ketajaman bayangan, 5 sudut kamera, penajam movie, dan penampil FPS.
+- **Cheat:** nyawa, Musou, dan Renbu selalu penuh, serangan 2x, 5x, atau sekali pukul, tanpa batas waktu, selalu dapat kuda dan senjata terbaik, dan buka semua perwira.
+
+### Dari DW6 Overhaul
+
+- **Perwira versi PS2** dengan jurus, senjata, dan Musou Mode sendiri: Zhang He, Cao Pi, Taishi Ci, Ling Tong, Ma Chao, dan Yue Ying.
+- **Perwira tambahan:** Meng Huo, Jiang Wei, Da Qiao, Orochi, Orochi X, Da Ji, Kiyomori Taira, Sun Wukong, Tadakatsu Honda, dan Keiji Maeda.
+- **Stage:** lima peta PS2 (Jiang Dong, He Bei, Tong Gate, Ru Xu Kou, Jie Ting) dan pertempuran PS2.
+- **Kostum:** 240 kostum tambahan untuk 41 perwira, ditambah 27 untuk perwira tambahan.
+- **Challenges** dengan hadiah senjata mythic dan kuda para raja. Demonic Red Hare dan Matsukaze punya model sendiri.
+- **Efek:** Aura Renbu, aura evolusi petir atau api, aura Tome, cahaya saat Musou penuh, dan berubah wujud saat Musou. Renbu bisa ditahan di tingkat tertinggi.
+- **Movie 60 fps** dan musik pertempuran tambahan.
+- **16 senjata dan jurus alternatif** dari Dynasty Warriors 8, dipilih per perwira:
+
+| Perwira | Senjata | Perwira | Senjata |
+|---|---|---|---|
+| Lu Bu | Halberd | Xiahou Yuan | Bow and Rod |
+| Guan Ping | Great Sword | Dong Zhuo | Bombs |
+| Wei Yan | Double Voulge | Sun Shang Xiang | Wheels |
+| Xiahou Dun | Podao | Taishi Ci | Twin Rods |
+| Dian Wei | Axe | Ling Tong | Nunchaku |
+| Lu Xun | Twin Swords | Zhen Ji | Flute |
+| Sun Ce | Tonfas | Zhou Tai | Curved Sword |
+| Huang Zhong | Bow | Da Qiao | Staff |
+
+Isi mod ini berasal dari folder `mods/`, yang tidak ada di repo.
+
+### Tidak tersedia di Switch
+
+Suara Jepang (filenya tidak disertakan), tekstur HD (terlalu besar untuk memori Switch), HDR, layar ultrawide, dan pertempuran di atas 60 fps.
+
 ## Yang dibutuhkan
 
 - `DW6_WIN.exe` versi PC Inggris (timestamp 0x48B40000) beserta datanya, milik sendiri.
