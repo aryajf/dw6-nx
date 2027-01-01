@@ -83,20 +83,25 @@ const std::vector<Tab>& option_tabs() {
   static const std::vector<Tab> t = {{"Game", kGame, (int)std::size(kGame)}, {"Graphics", kGraphics, (int)std::size(kGraphics)}, {"Auras", kAuras, (int)std::size(kAuras)}, {"Weapons", weapons().data(), (int)weapons().size()}, {"Challenges", challenges().data(), (int)challenges().size()}, {"Cheats", kCheats, (int)std::size(kCheats)}, {"Language", kLanguage, (int)std::size(kLanguage)}};
   return t;
 }
+static std::string fill(std::string t, const std::string& a, const std::string& b = "") {   // {a}, {b} and {n}: the words of a sentence are in another order in each language
+  for (const char* k : {"{a}", "{n}"}) if (size_t at = t.find(k); at != std::string::npos) t.replace(at, 3, a);
+  if (size_t at = t.find("{b}"); at != std::string::npos) t.replace(at, 3, b);
+  return t;
+}
 std::string challenge_text(const std::string& s) {
   const size_t i = (size_t)atoi(s.c_str() + 2); if (s.size() < 3 || i >= std::size(kChal)) return "";
-  const Chal& c = kChal[i]; const std::string place = tr(c.place);
-  if (s[1] == 'L') return tr(c.officer) + " / " + place;
+  const Chal& c = kChal[i]; const std::string place = tr(c.place) + (c.side ? " (" + tr(c.side) + ")" : ""), dot = tr(".") == "." ? "." : "。";
+  if (s[1] == 'L') return tr(c.officer) + " (" + tr(c.place) + ")";
   if (s[1] == 'V') return tr(kHorseName[c.horse]);
-  std::string h = tr(c.horse ? "True king horse. Master: 550 in every stat, Chaos: 600." : "Mythic weapon of this officer. Master: attack 120, Chaos: attack 150.");
-  const std::string dot = tr(".") == "." ? "." : "。";
-  h += " " + tr("Battle:") + " " + place + (c.side ? " (" + tr(c.side) + ")" : "") + dot;
-  if (c.kos) h += " " + tr(std::to_string(c.kos) + " K.O.s.");
-  if (c.minutes) h += " " + tr("Win within " + std::to_string(c.minutes) + " minutes.");
-  if (c.targets) h += " " + tr("All three targets.");
-  if (c.life) h += " " + tr("Life never below " + std::to_string(c.life) + "%.");
-  if (!c.rivals.empty()) { h += " " + tr(c.again ? "Defeat all of them yourself after they have come back:" : "Defeat yourself:") + " "; for (size_t k = 0; k < c.rivals.size(); ++k) h += (k ? tr(", ") : "") + tr(c.rivals[k]); h += dot; }
-  if (c.hint) h += " " + tr(c.hint) + dot;
+  std::string h = fill(tr("Play as {a} in {b}, on Master or Chaos."), tr(c.officer), place), need;
+  auto add = [&](const std::string& part) { need += (need.empty() ? "" : tr(", ")) + part; };
+  if (c.kos) add(fill(tr("Defeat {n} enemies"), std::to_string(c.kos)));
+  if (c.minutes) add(fill(tr("win within {n} minutes"), std::to_string(c.minutes)));
+  if (c.targets) add(tr("clear all three targets"));
+  if (c.life) add(fill(tr("keep your life above {n}%"), std::to_string(c.life)));
+  if (!need.empty()) h += "\n" + fill(tr("To win it: {a}."), need);
+  if (!c.rivals.empty()) { std::string names; for (size_t k = 0; k < c.rivals.size(); ++k) names += (k ? tr(", ") : "") + tr(c.rivals[k]); h += "\n" + (c.again ? tr("After they have come back, defeat all of them yourself.") : fill(tr("Also defeat {a} yourself, with your own last hit."), names)); }
+  if (c.hint) h += "\n" + tr(c.hint) + dot;
   return h;
 }
 std::string option_value(const Row& r) {

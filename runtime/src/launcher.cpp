@@ -140,7 +140,7 @@ void settings() {
       text(238, y + 5, tr(p.r[i].label), Mid, on ? kWhite : kDim); text(932, y + 5, option_value(p.r[i]), Mid, on ? kWhite : kDim, 1); if (on && p.r[i].step) { text(806, y + 5, "<", Mid, kWhite, 1); text(1054, y + 5, ">", Mid, kWhite, 1); }
     }
     if (p.n > kShown) { constexpr int all = kShown * 41 - 3; box(1082, 166, 4, all, 0xFF6A5226, 0.8f); box(1082, 166 + top * all / p.n, 4, kShown * all / p.n, 0xFFFFE27A, 1); }
-    auto lines = letters_wrap(tr(r.help) + (r.when == kBattle ? " " + tr("From the next battle.") : ""), Small, 860); int y = lines.size() > 1 ? 548 : 562; for (auto& l : lines) { text(W / 2, y, l, Small, kWhite, 1); y += 28; }
+    auto lines = letters_wrap(tr(r.help) + (r.when == kBattle ? " " + tr("From the next battle.") : ""), Small, 860); const bool tight = lines.size() > 3; int y = tight ? 538 : lines.size() > 1 ? 548 : 562; for (auto& l : lines) { text(W / 2, y, l, Small, kWhite, 1); y += tight ? 24 : 28; }
     text(W / 2, 636, tr("L / R  Page      Up / Down  Select      Left / Right  Change      B  Back"), Small, kGold, 1); screen_show(true);
   }
   config_save();

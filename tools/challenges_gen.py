@@ -33,7 +33,12 @@ SIDE = {"Allied": ("Sekutu", "連合軍", "联军"), "Wei": ("Wei", "魏", "魏"
 F = [  # sentences: (en, id, ja, zh); # is the number
  ("Mythic weapon of this officer. Master: attack 120, Chaos: attack 150.", "Senjata mitos perwira ini. Master: serangan 120, Chaos: serangan 150.", "この武将の神話の武器。マスター: 攻撃120、カオス: 攻撃150。", "该武将的神话武器。大师难度：攻击120，混沌难度：攻击150。"),
  ("True king horse. Master: 550 in every stat, Chaos: 600.", "Kuda raja sejati. Master: 550 di semua status, Chaos: 600.", "真の名馬。マスター: 全能力550、カオス: 600。", "真·名马。大师难度：全属性550，混沌难度：600。"),
- ("Battle:", "Pertempuran:", "戦場:", "战场:"), (".", ".", "。", "。"),
+ ("Play as {a} in {b}, on Master or Chaos.", "Mainkan {a} di {b}, dalam kesulitan Master atau Chaos.", "{a}で{b}をマスターまたはカオスでプレイ。", "使用{a}，在{b}以大师或混沌难度游玩。"),
+ ("Defeat {n} enemies", "Kalahkan {n} musuh", "敵を{n}人撃破", "击败{n}名敌人"), ("win within {n} minutes", "menang dalam {n} menit", "{n}分以内に勝利", "在{n}分钟内获胜"),
+ ("clear all three targets", "capai ketiga target", "三つの目標をすべて達成", "达成全部三个目标"), ("keep your life above {n}%", "jaga nyawa di atas {n}%", "体力を{n}%以上に保つ", "生命值保持在{n}%以上"),
+ ("To win it: {a}.", "Syaratnya: {a}.", "条件: {a}。", "条件：{a}。"), ("Also defeat {a} yourself, with your own last hit.", "Kalahkan juga {a} sendiri, dengan serangan terakhirmu.", "さらに{a}を自分のとどめで倒す。", "另外须亲手（最后一击）击败{a}。"),
+ ("After they have come back, defeat all of them yourself.", "Setelah mereka kembali, kalahkan semuanya sendiri.", "復活した後、全員を自分で倒す。", "在他们复活后，亲手全部击败。"),
+ (".", ".", "。", "。"),
  ("# K.O.s.", "# K.O.", "撃破数#。", "击破数#。"), ("Win within # minutes.", "Menang dalam # menit.", "#分以内に勝利。", "在#分钟内获胜。"), ("All three targets.", "Ketiga target tercapai.", "三つの目標すべて達成。", "达成全部三个目标。"),
  ("Life never below #%.", "Nyawa tidak pernah di bawah #%.", "体力が常に#%以上。", "生命值始终不低于#%。"), ("Defeat yourself:", "Kalahkan sendiri:", "自分で倒す:", "亲手击败:"),
  ("Defeat all of them yourself after they have come back:", "Kalahkan semuanya sendiri setelah mereka kembali:", "復活した後に全員を自分で倒す:", "在他们复活后亲手全部击败:"),
