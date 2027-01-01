@@ -95,8 +95,9 @@ API(GetFileAttributesExW, 3) { struct stat s; if (stat(file_path(wide(a(0))).c_s
 API(MoveFileExW, 3) { std::string p = file_path(wide(a(0))), q = file_path(wide(a(1))); if (a(2) & 1) remove(q.c_str()); if (rename(p.c_str(), q.c_str())) { host_log("overhaul: cannot rename %s", p.c_str()); cur_thread()->last_error = 5; return 0; } return 1; }
 API(SHGetFolderPathW, 5) { const char* s = "C:\\SAVE"; for (u32 i = 0; i <= 7; ++i) wr<u16>(a(4) + 2 * i, (u16)s[i]); return 0; }
 API(GetPrivateProfileIntW, 4) { return a(2); }
+bool weapon_set_there(const WeaponSet& w) { struct stat s; return !stat((plat_root() + "mods/movesets/" + (w.key + 4) + "/" + w.set + "/set.ini").c_str(), &s); }
 API(GetPrivateProfileSectionW, 4) {          // [Movesets]: officer=set for each weapon set that is on
-  std::string s; for (auto& k : kWeaponSets) if (config_int(k.key)) (s += std::string(k.key + 4) + "=" + k.set) += '\0'; if (s.empty()) s += '\0'; s += '\0'; if (s.size() > a(2)) return 0;
+  std::string s; for (auto& k : kWeaponSets) if (config_int(k.key) && weapon_set_there(k)) (s += std::string(k.key + 4) + "=" + k.set) += '\0'; if (s.empty()) s += '\0'; s += '\0'; if (s.size() > a(2)) return 0;
   for (u32 i = 0; i < s.size(); ++i) wr<u16>(a(1) + 2 * i, (u8)s[i]); return (u32)s.size() - 1; }
 API(GetTickCount64, 0) { u64 t = plat_ticks() * 1000 / plat_tick_rate(); a.c->edx = (u32)(t >> 32); return (u32)t; }
 API(IsBadStringPtrA, 2) { return a(0) < 0x10000 || a(0) >= kGuestSize - 0x1000; }

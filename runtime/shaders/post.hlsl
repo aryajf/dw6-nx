@@ -5,30 +5,38 @@ float4 v_shift : register(c0);      // VS: half a pixel of the target, set by th
 float4 v_size : register(c1);       // VS: 1/w, 1/h, w, h of the picture in sampler 0
 float4 p_size : register(c0);       // PS: the same
 float4 p_color : register(c1);      // PS: colour of the quad the game wanted to draw
-float4 p_more : register(c2);       // PS: x strength of the sharpening
+float4 p_more : register(c2);       // PS: x strength of the sharpening, for the scene only while it is smaller than the screen
 sampler2D s0 : register(s0); sampler2D s1 : register(s1); sampler2D s2 : register(s2); sampler2D s3 : register(s3);
 
 struct Out { float4 pos : POSITION; float2 uv : TEXCOORD0; };
 Out QuadVS(float4 pos : POSITION, float2 uv : TEXCOORD0) { Out o; o.pos = float4(pos.xy + v_shift.xy, 0, 1); o.uv = uv; return o; }
 
-// ---- FXAA: the short version of Timothy Lottes' FXAA 3.11 (the one for consoles): five pictures points decide, four more along the edge smooth it
 float4 At(float2 uv) { return tex2Dlod(s0, float4(uv, 0, 0)); }
+// A scene that is smaller than the screen gets its fine lines back while it is enlarged: RCAS as in SharpPS, without its noise test
+float3 Crisp(float2 uv, float3 e) {
+  const float3 b = At(uv - float2(0, p_size.y)).rgb, h = At(uv + float2(0, p_size.y)).rgb, d = At(uv - float2(p_size.x, 0)).rgb, f = At(uv + float2(p_size.x, 0)).rgb;
+  const float3 low = min(min(min(b, d), min(f, h)), e) / max(4 * max(max(b, d), max(f, h)), 1.0 / 65536), high = (1 - max(max(max(b, d), max(f, h)), e)) / min(4 * min(min(b, d), min(f, h)) - 4, -1.0 / 65536), l3 = max(-low, high);
+  const float k = max(-0.1875, min(max(l3.r, max(l3.g, l3.b)), 0)) * p_more.x; return saturate((k * (b + d + f + h) + e) / (4 * k + 1));
+}
+
+// ---- FXAA: the short version of Timothy Lottes' FXAA 3.11 (the one for consoles): five pictures points decide, four more along the edge smooth it
 float Luma(float2 uv) { return dot(At(uv).rgb, float3(0.299, 0.587, 0.114)); }
 float4 FxaaPS(float2 uv : TEXCOORD0) : COLOR {
   const float2 px = p_size.xy; const float3 grey = float3(0.299, 0.587, 0.114); const float4 mid = At(uv); const float m = dot(mid.rgb, grey);
   const float nw = Luma(uv - 0.5 * px), se = Luma(uv + 0.5 * px), ne = Luma(uv + float2(0.5, -0.5) * px) + 1.0 / 384, sw = Luma(uv + float2(-0.5, 0.5) * px);
   const float hi = max(max(nw, ne), max(sw, se)), lo = min(min(nw, ne), min(sw, se));
-  [branch] if (max(hi, m) - min(lo, m) < max(0.04, hi * 0.125)) return mid * p_color;
+  [branch] if (max(hi, m) - min(lo, m) < max(0.04, hi * 0.125)) { [branch] if (p_more.x > 0) return float4(Crisp(uv, mid.rgb), mid.a) * p_color; return mid * p_color; }
   const float a = sw - ne, b = se - nw; const float2 dir = normalize(float2(a + b, a - b)), far = clamp(dir / (min(abs(dir.x), abs(dir.y)) * 8), -2, 2);
   const float3 near = At(uv - 0.5 * dir * px).rgb + At(uv + 0.5 * dir * px).rgb, wide = 0.25 * (near + At(uv - 2 * far * px).rgb + At(uv + 2 * far * px).rgb); const float l = dot(wide, grey);
   return float4(l < min(lo, m) || l > max(hi, m) ? 0.5 * near : wide, mid.a) * p_color;
 }
 
-// ---- SMAA 1x, the reference (third_party/DW6-Overhaul/src/gfx/shaders/smaa, MIT) with the settings of its medium preset
+// ---- SMAA 1x, the reference (third_party/DW6-Overhaul/src/gfx/shaders/smaa, MIT) with the settings of its medium preset, but the short search
+// of the low one: with the long one the program for the Switch has 37,000 instructions
 #define SMAA_RT_METRICS SIZE
 #define SMAA_HLSL_3 1
 #define SMAA_THRESHOLD 0.1
-#define SMAA_MAX_SEARCH_STEPS 8
+#define SMAA_MAX_SEARCH_STEPS 4
 #define SMAA_DISABLE_DIAG_DETECTION
 #define SMAA_DISABLE_CORNER_DETECTION
 //SMAA.hlsl
@@ -40,7 +48,7 @@ Weight WeightVS(float4 pos : POSITION, float2 uv : TEXCOORD0) { Weight r; r.pos 
 float4 WeightPS(float2 uv : TEXCOORD0, float2 px : TEXCOORD1, float4 o[3] : TEXCOORD2) : COLOR { return SMAABlendingWeightCalculationPS(uv, px, o, s0, s1, s2, 0); }
 struct Mix { float4 pos : POSITION; float2 uv : TEXCOORD0; float4 o : TEXCOORD1; };
 Mix MixVS(float4 pos : POSITION, float2 uv : TEXCOORD0) { Mix r; r.pos = float4(pos.xy + v_shift.xy, 0, 1); r.uv = uv; SMAANeighborhoodBlendingVS(uv, r.o); return r; }
-float4 MixPS(float2 uv : TEXCOORD0, float4 o : TEXCOORD1) : COLOR { return SMAANeighborhoodBlendingPS(uv, o, s0, s1) * p_color; }
+float4 MixPS(float2 uv : TEXCOORD0, float4 o : TEXCOORD1) : COLOR { float4 c = SMAANeighborhoodBlendingPS(uv, o, s0, s1); [branch] if (p_more.x > 0 && dot(abs(c.rgb - At(uv).rgb), 1) < 1.0 / 128) c.rgb = Crisp(uv, c.rgb); return c * p_color; }   // a smoothed edge stays as it is
 
 // ---- movies: contrast adaptive sharpening after AMD FidelityFX RCAS (MIT), one pass. It stops before a colour would leave the range of its
 // neighbours, so edges get no halo, and it does less where the picture is only noise of the compression.

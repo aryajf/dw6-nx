@@ -34,7 +34,7 @@ struct D9 : NullGpu {
     if (d) d->BeginScene();
     host_log("gpu: Direct3D 9 test backend %s", d ? "ready" : "unavailable, drawing nothing");
   }
-  void set_back(D3dRes* b) override { back = b; scale.back = b; if (const char* e = getenv("DW6_SCALE")) scale.pct = (u32)atoi(e); }   // DW6_SCALE=<percent>: size of the scene, 0 = another one every second
+  void set_back(D3dRes* b) override { back = b; scale.back = b; if (const char* e = getenv("DW6_SCALE")) scale.pct = (u32)atoi(e), g_scene_pct = scale.pct ? scale.pct : 100; }   // DW6_SCALE=<percent>: size of the scene, 0 = another one every second
   void follow(D3dRes* r, const D3dRes* z) {
     IUnknown* old = (IUnknown*)r->gpu; r->gpu = nullptr; release(r); r->gw = z->gw; r->gh = z->gh; if (!old || r->type != D3dRes::Texture) return;
     IDirect3DSurface9 *a = nullptr, *b = nullptr; ((IDirect3DTexture9*)old)->GetSurfaceLevel(0, &a); if (IDirect3DBaseTexture9* t = texture(r)) ((IDirect3DTexture9*)t)->GetSurfaceLevel(0, &b); if (a && b) check(d->StretchRect(a, nullptr, b, nullptr, D3DTEXF_LINEAR), "StretchRect, follow"); drop(a); drop(b); old->Release();
@@ -91,6 +91,7 @@ struct D9 : NullGpu {
     s = (IDirect3DSurface9*)r->gpu; if (s) s->AddRef(); return s;
   }
   void targets(const D3dState& s) {
+    ms_back(s);
     if (!scale.fits(s)) follow(ms_owner(s.rt[0]), s.ds);
     for (u32 i = 0; i < 4; ++i) { IDirect3DSurface9* t = target(s.rt[i]); if (t || i) check(d->SetRenderTarget(i, t), "SetRenderTarget"); drop(t); }
     IDirect3DSurface9* z = s.rt[0] && !Scale::depth_fits(s) ? nullptr : target(s.ds); check(d->SetDepthStencilSurface(z), "SetDepthStencilSurface"); drop(z); u32 v[6], b[4] = {s.viewport[0], s.viewport[1], s.viewport[0] + s.viewport[2], s.viewport[1] + s.viewport[3]}, q[4], sc[4]; memcpy(v, s.viewport, sizeof v); memcpy(sc, s.scissor, sizeof sc);
@@ -216,7 +217,7 @@ struct D9 : NullGpu {
   }
   void present() override {
     NullGpu::present(); if (!d) return;
-    static const bool vary = getenv("DW6_SCALE") && !atoi(getenv("DW6_SCALE")); if (vary && frames % 60 == 0) scale.pct = 60 + 10 * (u32)(frames / 60 % 5);
+    static const bool vary = getenv("DW6_SCALE") && !atoi(getenv("DW6_SCALE")); if (vary && frames % 60 == 0) scale.pct = 60 + 10 * (u32)(frames / 60 % 5), g_scene_pct = scale.pct;
     MSG m; while (PeekMessageA(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageA(&m);
     IDirect3DSurface9 *a = surface(back), *b = nullptr; d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &b); if (a && b) check(d->StretchRect(a, nullptr, b, nullptr, D3DTEXF_LINEAR), "StretchRect to screen");
     u64 now = plat_ticks() * 1000 / plat_tick_rate(); if (a && shot_ms && now >= next_shot) { next_shot = now + shot_ms; shoot(a); }

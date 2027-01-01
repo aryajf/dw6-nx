@@ -28,14 +28,19 @@ struct D3dState {
 };
 inline D3dRes* ms_owner(D3dRes* r) { return r && r->parent ? r->parent : r; }
 // Shaders that write every pixel of the target (D3dRes::whole): nothing that was in it matters and there are no edges in it, so the image
-// with several samples is not needed any more. True: other images are to be bound.
-inline bool ms_whole(const D3dState& s) { D3dRes* c = ms_owner(s.rt[0]); if (!c || !s.ps || !s.ps->whole || !c->ms) return false; c->ms = c->ms_dirty = false; return true; }
+// with several samples is not needed any more. True: other images are to be bound. Not when the depth has several samples: the names and
+// life bars over the heads come next, and without a fitting depth they would show through gates and houses.
+inline std::atomic<bool> g_ms_off{false};   // the edges are smoothed afterwards (edge_smoothing): several samples as well would be work for nothing
+inline bool ms_whole(const D3dState& s) { D3dRes* c = ms_owner(s.rt[0]); if (!c || !s.ps || !s.ps->whole || !c->ms || (s.ds && s.ds->ms)) return false; c->ms = c->ms_dirty = false; return true; }
 inline bool ms_clear(const D3dState& s, u32 flags) {   // true: other images are to be bound
   D3dRes *c = ms_owner(s.rt[0]), *z = s.ds; if (!c || !(flags & 1)) return false;
-  bool on = flags & 2 && z && c->samples && c->samples == z->samples, was = c->ms || (z && z->ms); if (!on && !c->ms) return false;
+  bool on = !g_ms_off.load(std::memory_order_relaxed) && flags & 2 && z && c->samples && c->samples == z->samples, was = c->ms || (z && z->ms); if (!on && !c->ms) { bool other = z && flags & 2 && z->ms; if (other) z->ms = false; return other; }
   c->ms = on; c->ms_dirty = false; if (z && flags & 2) z->ms = on;
   return on != was || !on;
 }
+// The water's mirror (256 x 256, one sample) is drawn in between with the depth surface of the scene: ms_clear gives it the image of that
+// surface with one sample, and here the scene gets its own back, which still holds what it had.
+inline void ms_back(const D3dState& s) { D3dRes *c = ms_owner(s.rt[0]), *z = s.ds; if (c && z && c->ms && !z->ms && z->samples == c->samples) z->ms = true; }
 // 2D quads for a viewport that does not start at (0,0), the lower half of the split screen: the game then sets a declaration with
 // untransformed positions and one matrix that means "pixels counted from the corner of the viewport" (guest 623770, its only SetTransform).
 inline bool in_viewport(const D3dState& s) { return !s.vs && s.decl && s.decl->code.size() > 1 && (s.decl->code[1] >> 16 & 0xFF) != 9; }

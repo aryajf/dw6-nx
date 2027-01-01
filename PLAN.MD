@@ -47,6 +47,16 @@ Teruji di PC, **belum dikonfirmasi di konsol**:
 - Challenges bisa dinyalakan (mythic dan kuda raja terpasang); menyelesaikan satu tantangan sampai hadiahnya keluar belum diuji.
 - Menu dalam empat bahasa (`lang.cpp`). Teks game sendiri tetap Inggris.
 
+## Setelah run19 dan run20
+
+Bintik dan kabut putih di pencahayaan dinamis hilang di konsol (run19). Yang dikerjakan sesudahnya, baru teruji di PC:
+
+- **Bar nyawa dan nama tembus gerbang** (Hu Lao Gate, Yellow Turban; `ANTI-ALIASING` dan `DYNAMIC LIGHTING` menyala). Gambar akhir cahaya turun ke satu sampel sedangkan kedalamannya tetap empat, jadi bar sesudahnya digambar tanpa uji kedalaman. Terulang di PC dengan `antialiasing=0 dynamic_lighting=0`, hilang dengan aturan baru di `ms_whole`.
+- **Cermin air** memakai buffer kedalaman adegan; dengan empat sampel ia juga tanpa uji kedalaman (`ms_back`). Bintik di air belum pernah terlihat di PC dan belum ada gambarnya dari konsol, jadi hubungannya masih dugaan.
+- **Resolusi 70% di handheld**: GPU 16-19 ms per gambar dengan semua setelan tertinggi. `edge_smoothing` sekarang menggantikan MSAA, pencarian SMAA tidak lagi dibuka 255 kali oleh `uam` (400 KB menjadi 8 KB), skala berubah per 5%, gambar yang diperbesar dipertajam (RCAS), dan detail prajurit baru dikurangi kalau resolusi sudah 80% atau kurang.
+- **Bayangan**: game hanya memberi bayangan pada yang terlihat kamera, jadi bayangan pohon dan bendera di luar layar muncul tiba-tiba. `hook_4948f0` dan `hook_4e9c10` menghitung jatuhnya bayangan; `hook_508970` mempertahankan pembuat bayangan dari gambar sebelumnya.
+- **Sarung tangan besi Meng Huo** disiapkan di daftar Weapons tetapi disembunyikan (permintaan user) selama `mods/movesets/menghuo/gauntlets` tidak ada. Penginstal mod membuatnya dari Dynasty Warriors 8 (`set_menghuo_gauntlets`), yang tidak ada di PC ini. Pembuat mod menandainya percobaan.
+
 ## Setelah run17 dan run18
 
 Lulus uji di PC; hasilnya di konsol menunggu log run berikutnya.

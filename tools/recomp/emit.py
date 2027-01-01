@@ -518,7 +518,7 @@ class Fn:
 
 
 # Guest functions the runtime wraps: f_X calls hook_X(cpu, original) in runtime/src/patches.cpp.
-HOOKS = {0x41D230, 0x42BB50, 0x42BED0, 0x487A70, 0x489500, 0x48F5E0, 0x495AF0, 0x4DB6F0, 0x508970, 0x5BE890, 0x60D350, 0x612290, 0x616A50, 0x662E40, 0x66E260, 0x66E870}
+HOOKS = {0x41D230, 0x42BB50, 0x42BED0, 0x487A70, 0x489500, 0x48F5E0, 0x4948F0, 0x495AF0, 0x4DB6F0, 0x4E9C10, 0x508970, 0x5BE890, 0x60D350, 0x612290, 0x616A50, 0x662E40, 0x66E260, 0x66E870}
 # Compares whose number the mod changes at the start or not, by the weapon sets that are on (weapon_kinds.cpp, kFan): where the byte is.
 # It is read when the code runs. The runtime knows the same two places (ModPatch in overhaul.cpp).
 LIVE = {0x51F9E3: 1, 0x51E2A7: 2, 0x4AEB8E: 2, 0x508457: 2, 0x50846E: 2, 0x508473: 2}

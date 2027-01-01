@@ -123,9 +123,9 @@ struct Deko : Gpu {
   void adapt(double ms, bool scene) {
     busy = busy > 0 ? busy + (ms - busy) * 0.15 : ms; g_gpu_ms.store((float)busy, std::memory_order_relaxed); static const u32 low = (u32)std::clamp(config_int("scene_scale_min"), 50, 100); static const bool on = config_int("dynamic_resolution") != 0;
     if (!on || !scene || hold) { if (hold) --hold; return; }   // menus go straight to the screen: a smaller scene would not help them
-    u32 p = scale.pct, up = std::min(p + 10, 100u); double grow = (double)(up * up) / (double)(p * p);
-    if (busy > 15.6 && p > low) { p = std::max(p - (busy > 19 ? 20 : 10), low); calm = 0; }
-    else if (p < 100 && busy * grow < 14.4) { if (++calm < 90) return; p = up; calm = 0; } else { calm = 0; return; }
+    u32 p = scale.pct, up = std::min(p + 5, 100u); double grow = (double)(up * up) / (double)(p * p);
+    if (busy > 15.6 && p > low) { p = std::max(p - (busy > 19 ? 15 : busy > 17 ? 10 : 5), low); calm = 0; }
+    else if (p < 100 && busy * grow < 15.0) { if (++calm < 60) return; p = up; calm = 0; } else { calm = 0; return; }
     scale.pct = p; g_scene_pct.store(p, std::memory_order_relaxed); busy = 0; hold = 6; static u32 n = 0; if (n++ < 200) host_log("deko: scene at %u%% (GPU %.1f ms)", p, ms);
   }
   // Now and then one frame is timed pass by pass, for the log.
@@ -282,6 +282,7 @@ struct Deko : Gpu {
   // ---- drawing
   static bool has_depth(const D3dState& s) { return Scale::depth_fits(s); }
   bool targets(const D3dState& s) {
+    ms_back(s);
     if (target_valid && s.rt[0] == bound_rt && s.ds == bound_ds) return true;
     if (!scale.fits(s)) follow(ms_owner(s.rt[0]), s.ds);
     float nx = Scale::x(s.rt[0]), ny = Scale::y(s.rt[0]); if (nx != fx || ny != fy) { fx = nx; fy = ny; last_rs = 0; }

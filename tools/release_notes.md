@@ -26,6 +26,10 @@ Rilis pertama Dynasty Warriors 6 untuk Nintendo Switch (homebrew, Atmosphere).
 - Draw Distance dan Soldier Detail tinggi: jarak model halus sekarang menyesuaikan diri dengan beban GPU dan CPU.
 - DYNAMIC LIGHTING: bintik kotak dan kabut putih di Switch. Penyebabnya shader yang kadang membaca hasil hitungan terlalu cepat.
 - Bayangan prajurit yang hilang lalu muncul lagi di keramaian.
+- Nama dan bar nyawa musuh yang tembus gerbang, tenda, dan pohon saat ANTI-ALIASING menyala.
+- Bayangan pohon dan bendera yang muncul tiba-tiba saat kamera berputar.
+- Pantulan air saat ANTI-ALIASING menyala: benda di belakang tidak lagi tergambar di depan.
+- Resolusi adegan: FXAA atau SMAA sekarang menggantikan ANTI-ALIASING (tidak dihitung dua kali), SMAA jauh lebih ringan, resolusi berubah dalam langkah kecil, dan gambar yang diperbesar dipertajam.
 - Draw Distance tinggi lebih ringan untuk CPU.
 - Saat pertempuran terlalu ramai, objek dan prajurit yang jauh disederhanakan sementara, juga di setelan normal; animasi tulang lebih ringan.
 - Cheat buka semua perwira sekarang benar-benar membuka semuanya, di Free Mode dan Musou Mode.
@@ -36,4 +40,4 @@ Rilis pertama Dynasty Warriors 6 untuk Nintendo Switch (homebrew, Atmosphere).
 
 **Yang perlu diketahui**
 - Jarak pandang, detail prajurit, jarak kabut, bayangan tajam, SMAA, dan DYNAMIC LIGHTING menambah beban. Kalau fps turun, matikan jarak pandang lebih dulu.
-- Perbaikan framedrop, DYNAMIC LIGHTING, bayangan, dan ketiga cheat di atas sudah diuji di PC, belum di konsol.
+- Perbaikan framedrop, bayangan, bar nyawa, air, dan resolusi di atas sudah diuji di PC, belum di konsol.

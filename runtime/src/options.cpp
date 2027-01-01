@@ -19,8 +19,8 @@ const Row kGame[] = {
 const Row kGraphics[] = {
   {"Resolution", "resolution", "1080p is for the dock and costs much more GPU time.", 720, 1080, 360, "720p|1080p"},
   {"Dynamic Resolution", "dynamic_resolution", "Draws the battle a little smaller while the GPU cannot keep up with 60 fps.", 0, 1, 1, OnOff},
-  {"Anti-Aliasing Quality", "msaa", "Used when Anti-Aliasing is on in the game's own options. 2x is lighter.", 2, 4, 2, "2x|4x"},
-  {"Edge Smoothing", "edge_smoothing", "Smooths jagged edges after drawing. FXAA is light, SMAA is sharper and costs more.", 0, 2, 1, "Off|FXAA|SMAA", kLive},
+  {"Anti-Aliasing Quality", "msaa", "For Anti-Aliasing in the game's own options. Not used while Edge Smoothing is on.", 2, 4, 2, "2x|4x"},
+  {"Edge Smoothing", "edge_smoothing", "Smooths jagged edges after drawing. FXAA is light, SMAA is sharper. Takes the place of Anti-Aliasing, which costs more.", 0, 2, 1, "Off|FXAA|SMAA", kLive},
   {"Draw Distance", "draw_distance", "Buildings, trees and ground stay detailed further away. One player. Costs CPU and GPU time.", 0, 2, 1, "Normal|Far|Very Far", kBattle},
   {"Soldier Detail", "soldier_detail", "Soldiers keep their fine model and appear further away. One player. Costs CPU and GPU time.", 0, 2, 1, "Normal|High|Highest", kLive},
   {"Fog Distance", "fog_reach", "Moves the end of the fog, so you see further into the battlefield.", 0, 3, 1, "Normal|1.5x|2x|3x", kBattle},
@@ -53,12 +53,14 @@ const Row kLanguage[] = {
 const std::vector<Row>& weapons() {         // one row per officer, the first one for all of them
   static std::vector<std::string> names; static const std::vector<Row> r = [] {
     std::vector<Row> v{{"All Officers", "", "Weapons and moves of Dynasty Warriors 8. They change when the game starts.", 0, 1, 1, "Original|New"}}; names.reserve(std::size(kWeaponSets));
-    for (auto& w : kWeaponSets) { names.push_back(std::string("Original|") + w.weapon); v.push_back({w.officer, w.key, "Another weapon with its own moves, from Dynasty Warriors 8.", 0, 1, 1, names.back().c_str()}); }
+    for (auto& w : kWeaponSets) { bool there = weapon_set_there(w); if (w.rough && !there) continue;   // hidden until its files are on the card
+      names.push_back(there ? std::string("Original|") + w.weapon : "Not installed");
+      v.push_back({w.officer, w.key, !there ? "The files of this weapon are not in mods/movesets. The DW6 Overhaul installer makes them from Dynasty Warriors 8." : w.rough ? "Experimental in the mod: he sometimes jumps from place to place and many blows miss." : "Another weapon with its own moves, from Dynasty Warriors 8.", 0, there, 1, names.back().c_str()}); }
     return v; }();
   return r;
 }
-int get(const Row& r) { if (*r.key) return config_int(r.key); for (auto& w : kWeaponSets) if (!config_int(w.key)) return 0; return 1; }
-void set(const Row& r, int v) { if (*r.key) config_set(r.key, v); else for (auto& w : kWeaponSets) config_set(w.key, v); }
+int get(const Row& r) { if (*r.key) return config_int(r.key); for (auto& w : kWeaponSets) if (!w.rough && weapon_set_there(w) && !config_int(w.key)) return 0; return 1; }
+void set(const Row& r, int v) { if (*r.key) config_set(r.key, v); else for (auto& w : kWeaponSets) if (!w.rough) config_set(w.key, v); }
 }  // namespace
 
 const std::vector<Tab>& option_tabs() {

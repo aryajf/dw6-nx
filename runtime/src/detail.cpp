@@ -49,6 +49,7 @@ bool g_steady = false; float g_extent[2] = {};
 }  // namespace
 
 void detail_frame() {
+  g_ms_off = config_int("edge_smoothing") > 0;   // gpu.h
   static u32 seen = ~0u;
   if (!g_own) {
     g_own = guest_alloc(48, 16); for (u32 i = 0; i < 3; ++i) g_fog[i] = rd<float>(0x7174BC + 4 * i); live();
@@ -68,7 +69,7 @@ void detail_load(u32 vertices, float cpu_ms) {
   if (!g_own || gpu <= 0) return;           // the PC has time to spare
   const float top = config_int("soldier_detail") > 0 || g_level ? 1.0f : 0.0f;   // nothing added: only the way down is left
   {
-    if ((gpu > 14.2f || (pct < 100 && gpu > 12.8f)) && v > budget * 0.7f) budget = std::max(budget * 0.99f, 160e3f); else if (gpu < 12.5f && pct >= 100 && g_room < 1) budget = std::min(budget * 1.004f, 900e3f);
+    if (gpu > (pct <= 80 ? 14.2f : 15.4f) && v > budget * 0.7f) budget = std::max(budget * 0.99f, 190e3f); else if (gpu < 13.5f && pct >= 90 && g_room < 1) budget = std::min(budget * 1.004f, 900e3f);
     const float over = v / budget; g_room_gpu = std::clamp(over > 1 ? g_room_gpu - std::min(0.06f, (over - 1) * 0.15f) : over < 0.88f ? g_room_gpu + 0.008f : g_room_gpu, 0.0f, 1.0f);
     g_room_cpu = std::clamp(cpu > 15.6f ? g_room_cpu - std::min(0.02f, (cpu - 15.6f) * 0.015f) : cpu < 14.4f ? g_room_cpu + 0.0015f : g_room_cpu, -1.0f, top); g_room = std::min(g_room_gpu, g_room_cpu);
   }
@@ -122,12 +123,48 @@ void hook_48f5e0(Cpu* c, GuestFn original) {
   wr<u32>(record + 0x28, spare);
 }
 
+// ---- shadows that fall into the picture from outside. The game lets only those objects and characters cast a shadow that the camera sees
+// themselves. The long shadow of a tree or a banner beside the camera then comes and goes while the camera turns. Here the shadow counts too:
+// a ball that moves from the object along the light until it is on the ground, against the sides of the view.
+float g_sun[3] = {};                         // direction of the light
+void sun(u32 light) { if (const float y = rd<float>(light + 0x8C); rd<u32>(0x75C468) && y < -0.2f && y > -1.01f) g_sun[0] = rd<float>(light + 0x88), g_sun[1] = y, g_sun[2] = rd<float>(light + 0x90); }
+bool shadow_seen(u32 planes, const float* at, float r, float high) {
+  if (g_sun[1] > -0.2f) return false;
+  const float t = high / -g_sun[1];
+  for (u32 i = 0; i < 5; ++i) {
+    float n[4]; memcpy(n, g_mem + planes + 16 * i, 16); const float a = n[0] * at[0] + n[1] * at[1] + n[2] * at[2] + n[3], b = a + t * (n[0] * g_sun[0] + n[1] * g_sun[1] + n[2] * g_sun[2]); if (std::max(a, b) < -r) return false;
+  }
+  return true;
+}
+void hook_4948f0(Cpu* c, GuestFn original) {          // eax: the view; (scene, object, its distance); al: the camera sees it
+  const u32 v = c->eax, scene = rd<u32>(c->esp + 4), o = rd<u32>(c->esp + 8); const float far = rd<float>(rd<u32>(c->esp + 12)); original(c);
+  if ((c->eax & 0xFF) || v || g_split || far > 9000 || !(rd<u8>(scene + 0x2B56D))) return;
+  const float wide = rd<float>(o + 0x20C), high = rd<float>(o + 0x208), *at = (const float*)(g_mem + o + 0x80); if (far - wide > 4500 || high < 100) return;
+  const u32 kinds = rd<u32>(0x75C444), list = rd<u32>(kinds + 0x30), k = rd<u32>(o + 0x150); if (!list || k > rd<u32>(kinds + 0x2C) || !rd<u32>(list + 100 * k) || !rd<u32>(list + 100 * k + 0x24)) return;   // it has no shadow
+  const u32 n = rd<u32>(scene + 0x27FF4); if (n >= 256 || (n && rd<u32>(scene + 0x27520 + 4 * (n - 1)) == o) || !shadow_seen(rd<u32>(scene + 0x2824C), at, wide, high)) return;
+  wr<u32>(scene + 0x27520 + 4 * n, o); wr<u8>(scene + 0x27D20 + n, 1); wr<u32>(scene + 0x27FF4, n + 1);   // 1: only its shadow is drawn
+}
+void hook_4e9c10(Cpu* c, GuestFn original) {          // eax: a character; (the view, its number)
+  const u32 unit = c->eax, view = rd<u32>(c->esp + 4), i = rd<u32>(c->esp + 8); const float far = rd<float>(unit + 0x27C + 4 * i);
+  if (!i && !g_split && far > 0 && far < 1380 && rd<u32>(0x75C468)) {
+    const u32 body = rd<u32>(unit + 0x26C) ? rd<u32>(unit + 0x26C) : unit, planes = rd<u32>(view + 0x48); const float* at = (const float*)(g_mem + body + 0x14); constexpr float high = 420;   // with the banner some of them carry
+    if (!shadow_seen(planes, at, 90, 0) && shadow_seen(planes, at, 60, high)) {   // not in the picture, its shadow is: the game takes it for seen
+      float d[6]; for (u32 k = 0; k < 6; ++k) d[k] = rd<float>(planes + 16 * k + 12), wr<float>(planes + 16 * k + 12, 1e9f);
+      original(c); for (u32 k = 0; k < 6; ++k) wr<float>(planes + 16 * k + 12, d[k]); return;
+    }
+  }
+  original(c);
+}
+
 // ---- who casts a shadow. The game's lists are first come, first served: 50 characters and 128 objects of the stage. In a crowd or among many
-// trees a near one is left out in one picture and not in the next. Characters: the nearest 50. Stage: all the 256 the list has room for.
+// trees a near one is left out in one picture and not in the next. Characters: the nearest 50, and one that had
+// a shadow in the last picture keeps it until it is clearly farther away than the others; else the banners in a crowd flicker. Stage: all the 256 the list has room for.
 void hook_508970(Cpu* c, GuestFn original) {          // eax: the units, (unit); the caller keeps the distance as a number of 0 to 127
-  static u32 key[50]; const u32 list = c->eax + 0xF9E24, now = rd<u32>(c->esp + 0x1C), unit = rd<u32>(c->esp + 4); u32 n = 0, far = 0;
+  static u32 key[50], had[50], had_n = 0; const u32 list = c->eax + 0xF9E24, unit = rd<u32>(c->esp + 4); u32 n = 0, far = 0, now = rd<u32>(c->esp + 0x1C);
   while (n < 50 && rd<u32>(list + 4 * n)) ++n;
-  if (n < 50) key[n] = now; else { for (u32 i = 1; i < 50; ++i) if (key[i] > key[far]) far = i; if (key[far] > now) key[far] = now, wr<u32>(list + 4 * far, unit); }
+  static u32 cast[50], cast_n = 0; if (!n) { memcpy(had, cast, sizeof had); had_n = cast_n; cast_n = 0; }   // the next picture
+  if (std::find(had, had + had_n, unit) != had + had_n) now = now > 20 ? now - 20 : 0;
+  if (n < 50) key[n] = now, cast[n] = unit, cast_n = n + 1; else { for (u32 i = 1; i < 50; ++i) if (key[i] > key[far]) far = i; if (key[far] > now) key[far] = now, cast[far] = unit, wr<u32>(list + 4 * far, unit); }
   original(c);
 }
 void hook_495af0(Cpu* c, GuestFn original) {          // esi: the scene, edi: the view
@@ -146,13 +183,13 @@ void hook_662e40(Cpu* c, GuestFn original) {
 // Here the light's picture keeps its directions, its size changes in steps, and it moves by whole squares.
 void hook_66e260(Cpu* c, GuestFn original) { g_steady = config_int("shadow_steady"); wr<float>(c->ecx + 0x4C0, g_steady ? 0.0f : 0.99f); original(c); }
 void hook_66e870(Cpu* c, GuestFn original) {
-  u32 self = c->ecx; wr<float>(self + 0x4C0, g_steady ? 0.0f : 0.99f); original(c); if (!g_steady) return;
+  u32 self = c->ecx; sun(self); wr<float>(self + 0x4C0, g_steady ? 0.0f : 0.99f); original(c); if (!g_steady) return;
   float m[16]; memcpy(m, g_mem + self + 0x18, 64); if (fabsf(m[3]) > 1e-6f || fabsf(m[7]) > 1e-6f || fabsf(m[11]) > 1e-6f || fabsf(m[15] - 1) > 1e-4f) return;   // only the parallel light
   u32 map = rd<u32>(self + 0x100), size = map ? rd<u16>(map + 0x20) : 0; if (size < 256 || size > 8192) return;
   for (int j = 0; j < 2; ++j) {
     const float x = m[j], y = m[4 + j], z = m[8 + j], len = sqrtf(x * x + y * y + z * z); if (!(len > 1e-9f) || !std::isfinite(len)) return;
     const float h = 1 / len, at = -m[12 + j] * h; if (!std::isfinite(at)) return;
-    float& e = g_extent[j]; if (e <= 0 || h > e || h < e * 0.6f) e = exp2f(ceilf(log2f(h * 1.02f) * 4) / 4);
+    float& e = g_extent[j]; if (e <= 0 || h > e || h < e * 0.8f) e = exp2f(ceilf(log2f(h * 1.01f) * 8) / 8);
     const float step = 2 * e / (float)size, to = floorf(at / step + 0.5f) * step; m[j] = x * h / e; m[4 + j] = y * h / e; m[8 + j] = z * h / e; m[12 + j] = -to / e;
   }
   memcpy(g_mem + self + 0x18, m, 64);

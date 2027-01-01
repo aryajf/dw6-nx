@@ -53,7 +53,7 @@ struct Post {
       state(vs[1], ps[1], false); to(weights[lower]); bind(0, edges[lower], true); bind(1, area, true); bind(2, search, false); pass(kFull, kWhite, 0);
       state(vs[2], ps[2], false); bind(1, weights[lower], true);
     } else state(quad_vs, fxaa, false);
-    bind(0, t, true); S.rt[0] = rt; S.ds = ds; memcpy(S.viewport, keep.viewport, sizeof S.viewport); ++S.rs_rev; pass(kFull, color, 0); keep_state(keep, true);
+    bind(0, t, true); S.rt[0] = rt; S.ds = ds; memcpy(S.viewport, keep.viewport, sizeof S.viewport); ++S.rs_rev; const u32 pct = g_scene_pct.load(std::memory_order_relaxed); pass(kFull, color, pct < 100 ? 0.35f + 0.015f * (float)(100 - std::max(pct, 70u)) : 0); keep_state(keep, true);
     static int told = 0; if (told != how) { told = how; host_log("post: the scene goes to the screen with %s, %ux%u", how > 1 ? "SMAA" : "FXAA", t->w, t->h); }
     return true;
   }
