@@ -22,13 +22,14 @@ static std::map<std::string, int>& config() {
       {"edge_smoothing", 0, "smooths the edges of the 3D picture without extra samples: 0 off, 1 FXAA (light), 2 SMAA (sharper, more work for the GPU)"}, {"movie_sharpness", 0, "sharpens the movies: 0 off, 1 light, 2 strong"},
       {"camera_view", 1, "how much the battle camera sees: 0 near, 1 normal, 2 wide, 3 wider, 4 widest"}, {"draw_distance", 0, "buildings and trees are drawn from further away (one player, from the next battle): 0 normal, 1 far, 2 very far"},
       {"soldier_detail", 0, "soldiers keep their fine model and stay visible further away (one player): 0 normal, 1 high, 2 highest"}, {"fog_reach", 0, "where the fog of a battle ends (from the next battle): 0 normal, 1 1.5 times as far, 2 twice, 3 three times"},
-      {"shadow_size", 0, "size of the shadow picture (from the next battle): 0 1024, 1 1536, 2 2048"}, {"shadow_steady", 0, "1 stops the edges of the shadows from flickering while the camera moves"},
+      {"shadow_size", 0, "size of the shadow picture (from the next battle): 0 1024, 1 1536, 2 2048, 3 3072"}, {"shadow_steady", 0, "1 stops the edges of the shadows from flickering while the camera moves"},
       {"language", 0, "language of the menus of this port: 0 English, 1 Bahasa Indonesia, 2 Japanese, 3 Chinese"},
       {"invert_camera_x", 0, "1 turns the camera the other way"}, {"invert_camera_y", 0, "1 swaps up and down"},
       {"renbu_aura", 1, "1 shows the glow around the player at Renbu rank 1 to 3, 0 hides it"}, {"transform", 0, "the officer turns into the evolved outfit: 0 never, 1 in a Musou attack, 2 also while a Tome works, 3 with the first press of the Musou button when the gauge is full"},
       {"cheat_health", 0, "1 keeps the life of the players full"}, {"cheat_musou", 0, "1 fills the Musou gauge again after every attack"}, {"cheat_renbu", 0, "1 keeps the Renbu gauge full"}, {"cheat_attack", 0, "damage dealt by the players: 0 normal, 1 twice, 2 five times, 3 defeats at once"}, {"cheat_time", 0, "1 stops the time limit of a battle"},
       {"cheat_horse", 0, "1 makes every horse won after a battle one of the best: heavenly physique, grows in everything"}, {"cheat_weapon", 0, "1 gives every weapon won after a battle attack 100 and four abilities"},
       {"cheat_officers", 0, "1 unlocks every officer of the original game, for Free Mode and Musou Mode, when a save is read; they stay unlocked in it"},
+      {"cheat_stages", 0, "1 unlocks every battle of Free Mode, when a save is read; they stay unlocked in it"},
       {"button_icons", 1, "buttons shown in the menus: 1 Nintendo Switch, 2 PlayStation, 3 Xbox, 0 keyboard keys (also in the menu)"},
       {"skip_unseen", 1, "1 leaves out the parts of models and ground that are outside the picture, which looks the same and saves the GPU work"},
       {"render_thread", 1, "1 prepares the drawing on a second core, 0 on the core of the game"},
@@ -156,6 +157,11 @@ void cheats_frame() { reward_test();
   }
   // the battle's clock at +20 goes on, because the events of a stage wait for it; the limit at +24 moves along (60 ticks a second, 90 minutes)
   if (config_int("cheat_time")) if (u32 s = rd<u32>(0x75C4DC)) { u32 now = rd<u32>(s + 0x20), most = rd<u32>(s + 0x24); if (rd<u32>(s + 0x28) == 5 && most && now < most) wr<u32>(s + 0x24, now + 324000); }
+  // Every battle of Free Mode: 45 records of 20 bytes at +2640, the byte at +10 of each says that it can be chosen.
+  static u32 m2 = 0; if (config_int("cheat_stages") && g_ready && m2++ % 60 == 30) {
+    u32 k = 0; for (u32 i = 0; i < 45; ++i) if (!rd<u8>(kOpt + 0x2640 + 20 * i + 0x10)) wr<u8>(kOpt + 0x2640 + 20 * i + 0x10, 1), ++k;
+    if (k) host_log("cheats: %u battles unlocked", k);
+  }
   // Free Mode asks for a flag per officer. Musou Mode has a list of its own: 17 stories at +29C4, and a story needs its first chapter to be open (+2650, 20 bytes each).
   static u32 n = 0; if (config_int("cheat_officers") && g_ready && n++ % 60 == 0) {
     u32 k = 0, m = 0; auto open = [](u32 at, u32& count) { if (!rd<u8>(at)) wr<u8>(at, 1), ++count; };

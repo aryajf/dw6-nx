@@ -24,7 +24,7 @@ const Row kGraphics[] = {
   {"Draw Distance", "draw_distance", "Buildings, trees and ground stay detailed further away. One player. Costs CPU and GPU time.", 0, 2, 1, "Normal|Far|Very Far", kBattle},
   {"Soldier Detail", "soldier_detail", "Soldiers keep their fine model and appear further away. One player. Costs CPU and GPU time.", 0, 2, 1, "Normal|High|Highest", kLive},
   {"Fog Distance", "fog_reach", "Moves the end of the fog, so you see further into the battlefield.", 0, 3, 1, "Normal|1.5x|2x|3x", kBattle},
-  {"Shadow Sharpness", "shadow_size", "Finer edges of the shadows. Costs GPU time.", 0, 2, 1, "Normal|Sharp|Sharpest", kBattle},
+  {"Shadow Sharpness", "shadow_size", "Finer edges of the shadows. Costs GPU time.", 0, 3, 1, "Normal|Sharp|Sharpest|Ultra", kBattle},
   {"Steady Shadows", "shadow_steady", "The edges of the shadows no longer flicker while the camera moves.", 0, 1, 1, OnOff, kLive},
   {"Camera View", "camera_view", "How much of the battle the camera shows. A wider view draws more.", 0, 4, 1, "Near|Normal|Wide|Wider|Widest", kLive},
 };
@@ -45,11 +45,27 @@ const Row kCheats[] = {
   {"Always Get the Best Horse", "cheat_horse", "Every horse won after a battle has a heavenly physique and eyes that consider the world.", 0, 1, 1, OnOff, kLive},
   {"Always Get the Best Weapon", "cheat_weapon", "Every weapon won after a battle has attack 100 and four abilities.", 0, 1, 1, OnOff, kLive},
   {"Unlock All Officers", "cheat_officers", "Officers stay unlocked in your save, also when this is off again.", 0, 1, 1, OnOff},
+  {"Unlock All Stages", "cheat_stages", "Every battle of Free Mode stays unlocked in your save, also when this is off again.", 0, 1, 1, OnOff},
 };
 const Row kLanguage[] = {
   {"English", "language", "Language of these menus. The game itself stays in English.", 0, 0, 0, nullptr, kLive}, {"Bahasa Indonesia", "language", "Language of these menus. The game itself stays in English.", 1, 0, 0, nullptr, kLive},
   {"日本語", "language", "Language of these menus. The game itself stays in English.", 2, 0, 0, nullptr, kLive}, {"简体中文", "language", "Language of these menus. The game itself stays in English.", 3, 0, 0, nullptr, kLive},
 };
+// ---- challenges of the DW6 Overhaul mod, made by tools/challenges_gen.py. The rows hold codes (\x01 L label, H help, V value, then the number): the
+// text is put together when it is drawn, so that it follows the language.
+struct Chal { int horse; const char *officer, *place, *side; int kos, minutes; bool targets; int life; std::vector<const char*> rivals; bool again; const char* hint; };
+const Chal kChal[] =
+#include "challenge_rows.inc"
+const char* const kHorseName[] = {"Mythic Weapon", "True Red Hare", "True Hex Mark", "True Shadow Runner", "True Ebon", "True Dapple", "True Auburn", "True Frost", "Demonic Red Hare", "Matsukaze"};
+const std::vector<Row>& challenges() {
+  static std::vector<std::string> code; static std::vector<Row> v; if (!v.empty()) return v;
+  code.reserve(3 * std::size(kChal));
+  for (size_t i = 0; i < std::size(kChal); ++i) {
+    std::string n = std::to_string(i); code.push_back("\x01L" + n); code.push_back("\x01H" + n); code.push_back("\x01V" + n);
+    v.push_back({code[code.size() - 3].c_str(), "#", code[code.size() - 2].c_str(), 0, 0, 0, code.back().c_str(), kLive});
+  }
+  return v;
+}
 const std::vector<Row>& weapons() {         // one row per officer, the first one for all of them
   static std::vector<std::string> names; static const std::vector<Row> r = [] {
     std::vector<Row> v{{"All Officers", "", "Weapons and moves of Dynasty Warriors 8. They change when the game starts.", 0, 1, 1, "Original|New"}}; names.reserve(std::size(kWeaponSets));
@@ -59,21 +75,39 @@ const std::vector<Row>& weapons() {         // one row per officer, the first on
     return v; }();
   return r;
 }
-int get(const Row& r) { if (*r.key) return config_int(r.key); for (auto& w : kWeaponSets) if (!w.rough && weapon_set_there(w) && !config_int(w.key)) return 0; return 1; }
+int get(const Row& r) { if (r.key[0] == '#') return 0; if (*r.key) return config_int(r.key); for (auto& w : kWeaponSets) if (!w.rough && weapon_set_there(w) && !config_int(w.key)) return 0; return 1; }
 void set(const Row& r, int v) { if (*r.key) config_set(r.key, v); else for (auto& w : kWeaponSets) if (!w.rough) config_set(w.key, v); }
 }  // namespace
 
 const std::vector<Tab>& option_tabs() {
-  static const std::vector<Tab> t = {{"Game", kGame, (int)std::size(kGame)}, {"Graphics", kGraphics, (int)std::size(kGraphics)}, {"Auras", kAuras, (int)std::size(kAuras)}, {"Weapons", weapons().data(), (int)weapons().size()}, {"Cheats", kCheats, (int)std::size(kCheats)}, {"Language", kLanguage, (int)std::size(kLanguage)}};
+  static const std::vector<Tab> t = {{"Game", kGame, (int)std::size(kGame)}, {"Graphics", kGraphics, (int)std::size(kGraphics)}, {"Auras", kAuras, (int)std::size(kAuras)}, {"Weapons", weapons().data(), (int)weapons().size()}, {"Challenges", challenges().data(), (int)challenges().size()}, {"Cheats", kCheats, (int)std::size(kCheats)}, {"Language", kLanguage, (int)std::size(kLanguage)}};
   return t;
 }
+std::string challenge_text(const std::string& s) {
+  const size_t i = (size_t)atoi(s.c_str() + 2); if (s.size() < 3 || i >= std::size(kChal)) return "";
+  const Chal& c = kChal[i]; const std::string place = tr(c.place);
+  if (s[1] == 'L') return tr(c.officer) + " / " + place;
+  if (s[1] == 'V') return tr(kHorseName[c.horse]);
+  std::string h = tr(c.horse ? "True king horse. Master: 550 in every stat, Chaos: 600." : "Mythic weapon of this officer. Master: attack 120, Chaos: attack 150.");
+  const std::string dot = tr(".") == "." ? "." : "。";
+  h += " " + tr("Battle:") + " " + place + (c.side ? " (" + tr(c.side) + ")" : "") + dot;
+  if (c.kos) h += " " + tr(std::to_string(c.kos) + " K.O.s.");
+  if (c.minutes) h += " " + tr("Win within " + std::to_string(c.minutes) + " minutes.");
+  if (c.targets) h += " " + tr("All three targets.");
+  if (c.life) h += " " + tr("Life never below " + std::to_string(c.life) + "%.");
+  if (!c.rivals.empty()) { h += " " + tr(c.again ? "Defeat all of them yourself after they have come back:" : "Defeat yourself:") + " "; for (size_t k = 0; k < c.rivals.size(); ++k) h += (k ? tr(", ") : "") + tr(c.rivals[k]); h += dot; }
+  if (c.hint) h += " " + tr(c.hint) + dot;
+  return h;
+}
 std::string option_value(const Row& r) {
+  if (r.key[0] == '#') return challenge_text(r.names);
   int v = get(r); if (!r.step) return v == r.lo ? tr("Selected") : "";
   if (!r.names) return std::to_string(v) + "%";
   std::string n = r.names; for (int k = std::clamp((v - r.lo) / r.step, 0, (r.hi - r.lo) / r.step); k; --k) n = n.substr(n.find('|') + 1);
   return tr(n.substr(0, n.find('|')));
 }
 void option_step(const Row& r, int d) {
+  if (r.key[0] == '#') return;
   if (!r.step) return set(r, r.lo);
   int v = get(r), n = (r.hi - r.lo) / r.step + 1; set(r, r.names ? r.lo + ((std::clamp((v - r.lo) / r.step, 0, n - 1) + d + n) % n) * r.step : std::clamp(v + d * r.step, r.lo, r.hi));
 }

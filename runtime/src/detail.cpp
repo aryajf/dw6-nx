@@ -23,7 +23,7 @@ void live() {                               // can change at any time
   wr<u8>(0x508459, (u8)(92 + lroundf(6 * std::min(g_room, 0.0f)))); wr<u8>(0x508470, g_split ? 5 : 0); wr<u8>(0x508475, g_split ? 5 : 0);
   wr<u8>(0x508776, s ? 0xEB : 0x76);        // more than 20 soldiers in view: all of them with the coarse model
   const float fog[] = {1, 1.5f, 2, 3}; for (u32 i = 0; i < 3; ++i) wr<float>(0x7174BC + 4 * i, g_fog[i] * fog[std::clamp(config_int("fog_reach"), 0, 3)]);   // read when a battle starts
-  const u32 size[] = {1024, 1536, 2048}, n = size[std::clamp(config_int("shadow_size"), 0, 2)]; for (u32 at : {0x40F009u, 0x40F00Eu, 0x40F03Au, 0x40F03Fu}) wr<u32>(at, n);   // likewise
+  const u32 size[] = {1024, 1536, 2048, 3072}, n = size[std::clamp(config_int("shadow_size"), 0, 3)]; for (u32 at : {0x40F009u, 0x40F00Eu, 0x40F03Au, 0x40F03Fu}) wr<u32>(at, n);   // likewise
 }
 const float kBands[2][7] = {{6000, 10000, 20000, 20000, 30000, 40000, 60000}, {8000, 12000, 25000, 25000, 40000, 60000, 90000}}; float g_bands[7], g_near[2], g_trees;   // how far objects of each size reach; g_*: in the stage itself
 void props() {                              // stage objects: how far they reach, from where on they are drawn coarser, and how far trees reach

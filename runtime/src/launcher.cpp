@@ -130,7 +130,7 @@ void paint_menu(const float* on, float fade) {
 void settings() {
   const auto& tabs = option_tabs(); const int kPages = (int)tabs.size(); constexpr int kShown = 9; int page = 0, at = 0, top = 0; float pulse = 0;
   for (bool open = true; open;) {
-    u32 h = g_keys.hit(); if (h & (PadInput::LB | PadInput::RB)) { page = (page + (h & PadInput::LB ? kPages - 1 : 1)) % kPages; at = top = 0; if (!tabs[(size_t)page].r->step) at = std::clamp(config_int("language"), 0, tabs[(size_t)page].n - 1); }
+    u32 h = g_keys.hit(); if (h & (PadInput::LB | PadInput::RB)) { page = (page + (h & PadInput::LB ? kPages - 1 : 1)) % kPages; at = top = 0; if (!strcmp(tabs[(size_t)page].r->key, "language")) at = std::clamp(config_int("language"), 0, tabs[(size_t)page].n - 1); }
     const Tab& p = tabs[(size_t)page]; if (h & PadInput::Up) at = (at + p.n - 1) % p.n; if (h & PadInput::Down) at = (at + 1) % p.n; if (h & kBack) open = false;
     top = std::clamp(top, std::max(0, at - kShown + 1), at); const Row& r = p.r[at]; if (int d = h & PadInput::Left ? -1 : h & (PadInput::Right | PadInput::A) ? 1 : 0) option_step(r, d);
     panel(170, 40, 940, 640, tr("Settings")); pulse += 0.07f;

@@ -6,7 +6,8 @@
 enum { kStart = 0, kLive = 1, kBattle = 2 };   // when a change counts: only set before the game starts, at once, from the next battle on
 struct Row { const char *label, *key, *help; int lo, hi, step; const char* names; int when = kStart; };   // names: the choices from lo on, separated by |; step 0: one of several rows, chosen when the option equals lo
 struct Tab { const char* name; const Row* r; int n; };
-const std::vector<Tab>& option_tabs();      // Game, Graphics, Auras, Weapons, Cheats, Language
+const std::vector<Tab>& option_tabs();      // Game, Graphics, Auras, Weapons, Challenges, Cheats, Language
+std::string challenge_text(const std::string& code);   // label, help and value of a row of the Challenges tab, put together in the chosen language
 std::string option_value(const Row& r);     // as text, in the chosen language
 void option_step(const Row& r, int d);
 
